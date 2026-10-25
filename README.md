@@ -68,6 +68,7 @@ npm run daemon            # 前台启动 daemon（首次运行会打印浏览器
 ```
 
 仓库约定与质量门槛：
+- [`docs/REPO.md`](docs/REPO.md) — 仓库导航：入口、常见改动起点、边界与残余风险
 - [`AGENTS.md`](AGENTS.md) — agent 入口：命令、工作流、`.dev/` 布局、记录在案的偏差
 - [`DESIGN.md`](DESIGN.md) — 视觉契约（token / 层级 / 导航 / 组件状态）
 - [`docs/CONSTRAINTS.md`](docs/CONSTRAINTS.md) — 可判定的质量底线（类型/测试/对比度/token）

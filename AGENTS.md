@@ -39,8 +39,8 @@ docs/               架构、ADR、术语、agent 配置、设计
 ### Issue tracker
 
 feature-first 文件 tracker：`/.dev/feature-<slug>/` 下 `spec.md` + `plan.md` +
-`todo.md`（+ 可选 `tickets/`）；T-id 全库唯一、只追加不改号。见
-`docs/agents/issue-tracker.md`。
+`todo.md`（+ 可选 `tickets/`）；T-id 在各自 feature 目录内从 `T-001` 起唯一递增，
+跨需求引用写作 `<slug>/T-XXX`。见 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 
@@ -58,8 +58,9 @@ feature-first 文件 tracker：`/.dev/feature-<slug>/` 下 `spec.md` + `plan.md`
 
 - **spec**：`.dev/feature-<slug>/spec.md`，与票、票图同目录；不再有根 `spec/`。
 - **tickets**：写进同一 feature 的 `plan.md`，勾选写进 `todo.md`。
-- **账本**：`.dev/lifecycle/`（gate.sh，tracked）。开票/关门/裁决按
-  `.dev/README.md` 的命令执行；台账行落 `.dev/audit/T-<id>.tsv`。
+- **账本**：`.dev/lifecycle/`（gate.sh，ignored，本地过程账本）。开票/关门/裁决按
+  `.dev/README.md` 的命令执行，item id 用 `<slug>/T-XXX`；台账行落
+  `.dev/audit/<slug>-T-XXX.tsv`（ignored）。
 - **证据**：`.dev/audit/evidence/<run>/`（ignored）；结论里引用可复跑的路径，
   不贴大段日志。
 - **设计**：任何 UI 改动先读根 `DESIGN.md`；参考图与方案预览在 `docs/design/`。
@@ -74,7 +75,9 @@ feature-first 文件 tracker：`/.dev/feature-<slug>/` 下 `spec.md` + `plan.md`
 1. **tracker 用 `.dev/feature-<slug>/` 而非 GitHub Issues**：远端虽是 GitHub，
    但工单历史、验收证据和代码同仓评审更有价值；`docs/agents/issue-tracker.md`
    负责让技能找到它。根 `SPEC.md` + `spec/` + `tasks/` 已于 2026-10 迁入该布局。
-2. **`.dev/` 部分入库**：`lifecycle/` 与 `audit/T-*.tsv` 随 clone 走，
-   `audit/evidence/`、`inbox/`、`feature-<slug>/` 不入库。
+2. **`.dev/` 只跟踪需求文档**：`README.md` 与 `feature-*`（spec / plan / todo /
+   tickets）随 git 跟踪；`lifecycle/`、`audit/`、`inbox/` 等本地临时账本与证据
+   不入库。历史已存在 `.dev/lifecycle/items/T-011..T-048` 与 `.dev/audit/T-*.tsv`
+   保持本地只读兼容，新特性均使用 `<slug>/T-XXX` 命名空间。
 3. **术语文件在 `docs/GLOSSARY.md`**（旧路径根 `GLOSSARY.md` 已迁移）；
    ADR 继续放 `docs/adr/`。

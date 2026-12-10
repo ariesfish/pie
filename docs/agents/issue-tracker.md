@@ -5,10 +5,11 @@ No tracker service, no CLI: every skill reads and writes these files through
 plain file edits.
 
 **Deviation from the pi-dev-mode default** (the remote is on GitHub, so the
-default would be GitHub Issues): the ticket history, evidence pointers and code
-review live in one tree. Do not migrate without an explicit decision. Unlike the
-default seed, this repo **tracks** `.dev/lifecycle/` and `.dev/audit/*.tsv` so the
-audit trail survives a clone; see `.dev/README.md` for the split.
+default would be GitHub Issues): the spec, ticket graph, and code live in one
+tree for review and multi-machine continuity. Do not migrate without an explicit
+decision. This repo **tracks** `.dev/README.md` and `.dev/feature-*` while
+keeping transient directories (`.dev/lifecycle/`, `.dev/audit/`, `.dev/inbox/`)
+ignored; see `.dev/README.md` for the split.
 
 ## Layout: feature-first
 
@@ -17,24 +18,31 @@ half-done work means opening exactly one directory:
 
 ```text
 .dev/
-├── feature-<name>/            # everything for one initiative (e.g. feature-ui-redesign/)
+├── feature-<name>/            # everything for one initiative (tracked; e.g. feature-composable-ui/)
 │   ├── spec.md                # the contract (single module; multi-module: map.md + SPEC-<id>.md)
 │   ├── plan.md                # slice graph: index + blocking edges + Closed lines
 │   ├── todo.md                # checklists + triage state markers
 │   ├── research.md            # research notes (or research/<topic>.md)
 │   └── tickets/T-XXX.md       # full ticket body (only when the plan row is too small)
-├── feature-archive/           # frozen pre-migration records (ignored, not a tracker)
-├── inbox/                     # unattributed intake; adopted into a feature once routed
-├── lifecycle/                 # gates ledger (cross-feature, machine)
-└── audit/                     # decision tsv + evidence (cross-feature)
+├── feature-archive/           # frozen pre-migration records (tracked, read-only)
+├── inbox/                     # unattributed intake; adopted into a feature once routed (ignored)
+├── lifecycle/                 # gates ledger (local transient, ignored)
+└── audit/                     # decision tsv (<slug>-T-XXX.tsv) + evidence (ignored)
 ```
 
 - **Naming contract**: top-level feature dirs start with `feature-`; the whole
   name (prefix included) is the slug. Reserved names `inbox/`, `lifecycle/`,
   `audit/`, `feature-archive/` never take a feature slug. A top-level dir without
   the prefix is a violation — `ls .dev/` shows the partition at a glance.
-- **T-id is globally unique across features**: next id = highest number anywhere
-  under `.dev/` + 1; never renumber, never reorder.
+- **T-id is unique per feature, starting at `T-001`**: each `feature-<name>/`
+  (and `inbox/`) numbers independently from `T-001` (`next id = highest in that
+  dir + 1`; never renumber inside a dir). Cross-feature references must be
+  qualified as `feature-<name>/T-XXX` (or `inbox/T-XXX`); bare `T-XXX` is valid
+  only within its owning directory. Legacy repo-wide ids (`T-001..T-048` in
+  historical records) remain read-only compatible.
+- **Cross-feature ledger/audit names are also qualified**: `gate.sh` uses
+  `<slug>/T-XXX` (falling under `.dev/lifecycle/items/<slug>/T-XXX/state.json`),
+  and decision tsv rows land at `.dev/audit/<slug>-T-XXX.tsv`.
 - **Spec promotion**: a working `spec.md` stays in the feature dir. It is not
   copied into a root `spec/` — the feature dir is the durable home.
 
@@ -105,12 +113,10 @@ features globs `.dev/feature-*/plan.md`; the frontier is the union.
 | Path | Holds | Git |
 |---|---|---|
 | `.dev/README.md` | the layout + tracked/ignored rules | tracked |
-| `.dev/feature-<slug>/` | spec, plan, todo, tickets | ignored |
+| `.dev/feature-*` | spec, plan, todo, tickets, frozen archive | tracked |
 | `.dev/inbox/` | unattributed intake | ignored |
-| `.dev/lifecycle/items/<T-id>/state.json` | gate ledger | tracked |
-| `.dev/audit/T-<id>.tsv` | seven-column decision ledger | tracked |
-| `.dev/audit/evidence/` | screenshots, reports, verdicts | ignored |
-| `.dev/feature-archive/` | frozen pre-migration records | ignored |
+| `.dev/lifecycle/` | local gate ledger (`items/<slug>/T-XXX/state.json`) | ignored |
+| `.dev/audit/` | local decision tsv (`<slug>-T-XXX.tsv`) + evidence | ignored |
 
 ## Conventions
 

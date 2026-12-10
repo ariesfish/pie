@@ -32,10 +32,8 @@ coverage/
 /ui-walkthrough-shots/
 
 # Process memory & tracker (pi-dev-mode, feature-first).
-# Tracked: README + gate ledger + decision tsv rows.
-# Ignored: feature working dirs, inbox, archive, bulky evidence.
+# Tracked: README + feature-* directories (specs, plans, todos, tickets).
+# Ignored: lifecycle ledger, audit/evidence, inbox, worktrees, and local runtime state.
 /.dev/*
 !/.dev/README.md
-!/.dev/lifecycle/
-!/.dev/audit/
-/.dev/audit/evidence/
+!/.dev/feature-*/

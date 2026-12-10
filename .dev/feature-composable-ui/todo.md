@@ -4,11 +4,11 @@ Triage: all tickets below are `(ready-for-agent)` unless marked otherwise.
 Feature namespace: `feature-composable-ui/T-001` … `T-007`.
 
 ## T-001 (ready-for-agent)
-- [ ] Layout schema (`row`/`column`/`stack`/`block`/`floating`) + normalization tests in `@pie/protocol`
-- [ ] Unified layout command bus + unbindable escape shortcut back to `coding`
-- [ ] Built-in block registration for all existing workspace surfaces + separate interaction-state persistence
-- [ ] Desktop workspace rendered via shipped `coding` layout; compact keeps companion view
-- [ ] `npm run check` green and `npm run ui-walkthrough` 38 assertions green with zero regression
+- [x] Layout schema (`row`/`column`/`stack`/`block`/`floating`) + normalization tests in `@pie/protocol`
+- [x] Unified layout command bus + unbindable escape shortcut back to `coding`
+- [x] Built-in block registration for all existing workspace surfaces + separate interaction-state persistence
+- [x] Desktop workspace rendered via shipped `coding` layout; compact keeps companion view
+- [x] `npm run check` green and `npm run ui-walkthrough` 38 assertions green with zero regression
 
 ## T-002 (ready-for-agent)
 - [ ] Additive `ui.*` commands and `ui.changed` wire events

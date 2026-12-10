@@ -340,4 +340,12 @@ export const en = {
 		layoutUnified: "Unified view",
 		wrapToggle: "Wrap",
 	},
+	layout: {
+		resetCoding: "Reset to coding layout",
+		unknownBlock: "Unknown block: {{kind}}",
+		modUnavailable: "Mod \"{{mod}}\" requires the Mod runtime",
+		resizePane: "Resize panel {{id}}",
+		errorUnknownLayout: "Layout \"{{id}}\" was not found.",
+		errorInvalidLayout: "Layout \"{{id}}\" is invalid and was skipped.",
+	},
 } as const;

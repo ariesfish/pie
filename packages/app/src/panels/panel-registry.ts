@@ -65,3 +65,20 @@ export function usePanelLabel(kind: WorkspaceTabTarget["kind"]): string | null {
 	const { t } = useTranslation();
 	return getPanelRegistration(kind)?.presentation.label(t) ?? null;
 }
+
+// Unified panel/block registry re-exports (ADR-0009): desktop layout built-in
+// blocks share the same registry entry point as workspace tab panels.
+export {
+	clearBuiltinBlocksForTests,
+	getBuiltinBlock,
+	listBuiltinBlocks,
+	registerBuiltinBlock,
+	registerBuiltinBlocks,
+	type BuiltinBlockProps,
+	type BuiltinBlockRegistration,
+} from "@/layout/block-registry";
+export {
+	getBuiltinBlockManifest,
+	listBuiltinBlockManifests,
+	type BuiltinBlockManifest,
+} from "@/layout/block-manifest";

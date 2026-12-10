@@ -12,7 +12,7 @@ import type { ExplorerMode } from "@/stores/tabs-store";
 
 export type InspectorMode = Exclude<ExplorerMode, null>;
 
-const MODES: InspectorMode[] = [
+export const INSPECTOR_MODES: readonly InspectorMode[] = [
 	"files",
 	"changes",
 	"history",
@@ -20,6 +20,12 @@ const MODES: InspectorMode[] = [
 	"usage",
 	"activity",
 ];
+
+const INSPECTOR_MODE_SET = new Set<string>(INSPECTOR_MODES);
+
+export function isInspectorMode(value: string): value is InspectorMode {
+	return INSPECTOR_MODE_SET.has(value);
+}
 
 const ICONS: Record<InspectorMode, typeof FolderOpen> = {
 	files: FolderOpen,
@@ -45,7 +51,7 @@ export function InspectorModeControl({
 	// desktop rail keeps the tight 28px control.
 	const compact = isCompactBreakpoint(rt.breakpoint);
 
-	const options = MODES.map((value) => {
+	const options = INSPECTOR_MODES.map((value) => {
 		const Icon = ICONS[value];
 		const label = t(`workspace.rail.${value}`);
 		return {

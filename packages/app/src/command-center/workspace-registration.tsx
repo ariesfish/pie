@@ -23,6 +23,8 @@ import {
 	type WorkspaceCommandAction,
 	type WorkspaceCommandCenterSource,
 } from "./workspace-contributions";
+import { findLayoutNode } from "@pie/protocol";
+import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { useTabsStore } from "@/stores/tabs-store";
 import type { SplitNode } from "@/stores/workspace-layout-actions";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -30,6 +32,8 @@ import { copyToClipboard } from "@/utils/copy-to-clipboard";
 
 function dispatchCommandAction(action: WorkspaceCommandAction): void {
 	const store = useTabsStore.getState();
+	const desktopLayout = useDesktopLayoutStore.getState();
+	const activeRoot = desktopLayout.getActiveLayout().root;
 	switch (action.id) {
 		case "workspace.session.new":
 			store.openNew();
@@ -39,13 +43,29 @@ function dispatchCommandAction(action: WorkspaceCommandAction): void {
 			else store.openChanges();
 			return;
 		case "workspace.rail.mode":
-			store.setExplorerMode(action.mode);
+			if (findLayoutNode(activeRoot, "inspector")) {
+				desktopLayout.runCommand("layout.toggle", { id: "inspector", hidden: false });
+				desktopLayout.runCommand("layout.select", {
+					stack: "inspector_stack",
+					child: action.mode,
+				});
+			} else {
+				store.setExplorerMode(action.mode);
+			}
 			return;
 		case "workspace.rail.toggle":
-			store.toggleRail();
+			if (findLayoutNode(activeRoot, "inspector")) {
+				desktopLayout.runCommand("layout.toggle", { id: "inspector" });
+			} else {
+				store.toggleRail();
+			}
 			return;
 		case "workspace.sidebar.toggle":
-			store.toggleSidebar();
+			if (findLayoutNode(activeRoot, "sidebar")) {
+				desktopLayout.runCommand("layout.toggle", { id: "sidebar" });
+			} else {
+				store.toggleSidebar();
+			}
 			return;
 		case "workspace.tab.prev":
 			store.focusTabRelative(-1);

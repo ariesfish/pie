@@ -10,9 +10,11 @@
 - **Blocked by**: none
 - **What to build**: Define the declarative desktop Layout schema (`row` / `column` / `stack` / `block` / `floating`, sizes, visibility, local appearance overrides, keybindings, optional `sessionId` slot reserved on session blocks) with normalization and unit tests in `@pie/protocol`. Introduce a unified layout command bus (`layout.toggle`, `layout.resize`, `layout.select`, `layout.switch`, `layout.reset`) and an unbindable escape shortcut back to `coding`. Register all existing workspace surfaces (left sessions sidebar, split tab container, files tree/viewer, git changes/diff, session tree history, resources, usage, activity stream) as built-in blocks in the panel/block registry. Render the desktop workspace through the Layout engine using a shipped read-only `coding` layout, keeping user interaction state (resized widths, collapsed panels, active stack child, floating positions) persisted separately from the layout declaration. Keep compact (`<720px`) screens on the existing companion view untouched.
 - **Acceptance criteria**:
-  - [ ] [check: `npm run check`] — five-package typecheck 0 errors; new Layout schema normalization, interaction-state merge, and built-in block registry tests pass alongside all existing tests
-  - [ ] [evidence: `npm run ui-walkthrough` screenshots on desktop and compact] — desktop default `coding` layout passes all 38 existing assertions without loosening any assertion, matches `DESIGN.md` v1.8, and compact keeps the companion view
-  - [ ] [check: unit/integration test for escape shortcut] — escape shortcut unconditionally restores the shipped `coding` layout even when the active layout hides chrome or holds invalid overrides
+  - [x] [check: `npm run check`] — five-package typecheck 0 errors; new Layout schema normalization, interaction-state merge, and built-in block registry tests pass alongside all existing tests
+  - [x] [evidence: `npm run ui-walkthrough` screenshots on desktop and compact] — desktop default `coding` layout passes all 38 existing assertions without loosening any assertion, matches `DESIGN.md` v1.8, and compact keeps the companion view
+  - [x] [check: unit/integration test for escape shortcut] — escape shortcut unconditionally restores the shipped `coding` layout even when the active layout hides chrome or holds invalid overrides
+
+Closed 2026-12-11: shipped desktop Layout schema + validator (`@pie/protocol`), unified layout command bus & separated interaction persistence (`desktop-layout-store`), built-in block registry (all 12 blocks), `DesktopLayoutRenderer` with capture-phase escape recovery, and zero-regression migration of desktop `coding` workspace (`npm run check` 101/101 files, `npm run ui-walkthrough` 38/38 assertions green).
 
 ## [T-002] Daemon UI hosting, four-tier resolution, workspace binding, and hot reload
 

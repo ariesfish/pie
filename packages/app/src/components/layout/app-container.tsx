@@ -4,6 +4,7 @@
 // (right), home surface in the middle with edge-swipe open gestures.)
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { usePathname } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { Menu } from "lucide-react-native";
@@ -36,6 +37,9 @@ export function AppContainer({
 	chromeEnabled: boolean;
 	isCompactLayout: boolean;
 }) {
+	const pathname = usePathname();
+	const sidebarVisible = useTabsStore((s) => s.sidebarVisible);
+
 	if (isCompactLayout) {
 		// Compact shell: the mobile-panels gesture system (W1) — sessions on the
 		// left, explorer on the right, routed content in the middle. Gesture
@@ -43,12 +47,12 @@ export function AppContainer({
 		return chromeEnabled ? <MobileShell>{children}</MobileShell> : <View style={fillStyle}>{children}</View>;
 	}
 
-	// Paseo keeps the sidebar mounted (latched) once chrome has been enabled and
-	// only toggles visibility, so navigating in and out of workspaces never
-	// remounts the session list mid-scroll.
-	// The "toggle sidebar" header action flips this flag (tabs-store; persisted
-	// per workspace). Left sidebar stays fixed-width by design (paseo.png).
-	const sidebarVisible = useTabsStore((s) => s.sidebarVisible);
+	// Desktop workspace routes (/w/[workspaceId]) render their own full-window
+	// declarative Layout tree (including the `sidebar` built-in block in the
+	// shipped `coding` layout), so AppContainer stays out of the way there.
+	if (chromeEnabled && pathname.startsWith("/w/")) {
+		return <View style={styles.surfaceFill}>{children}</View>;
+	}
 
 	return (
 		<View style={styles.surfaceFill}>

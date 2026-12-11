@@ -6,6 +6,8 @@
 import type { CommandRouter } from "../commands.js";
 import type { HandlerDeps } from "./deps.js";
 import { optionalString, requiredString } from "./args.js";
+import { requireHost } from "./shared.js";
+import { HostSessionError } from "../../core/host-session.js";
 import { UiServiceError } from "../../services/ui-service.js";
 
 export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): void {
@@ -75,5 +77,22 @@ export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): vo
 			throw new UiServiceError("not_found", `Mod "${modId}" not found`);
 		}
 		return deps.uiHttpService.issueModTicket(mod, deps.daemonOrigin(), ttlMs);
+	});
+
+	router.register("ext.action.list", async (args) => {
+		const host = requireHost(deps, args);
+		if (host instanceof HostSessionError) throw host;
+		return { actions: host.listExtensionActions() };
+	});
+
+	router.register("ext.action.invoke", async (args) => {
+		const action = requiredString(args, "action");
+		const rawArgs = args["args"];
+		if (rawArgs !== undefined && (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs))) {
+			throw new UiServiceError("invalid_args", "args must be a JSON object");
+		}
+		const host = requireHost(deps, args);
+		if (host instanceof HostSessionError) throw host;
+		return host.invokeExtensionAction(action, (rawArgs as Record<string, unknown> | undefined) ?? {});
 	});
 }

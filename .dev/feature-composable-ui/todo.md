@@ -28,9 +28,9 @@ Feature namespace: `feature-composable-ui/T-001` … `T-007`.
 - [x] Hot reload, CSP blocking of undeclared external hosts, and single-Mod crash isolation verified
 
 ## T-005 (ready-for-agent)
-- [ ] Pi SDK 1.1.0 extension action surface verified (escalate via Ask First if new adapter convention needed)
-- [ ] `ext.action.list` / `ext.action.invoke` wired through `HostSession` without LLM turn, gated by ADR-0002 & project trust
-- [ ] `pie.invokeAction(...)` exposed on `pie` Bridge; daemon tests and `npm run smoke` green
+- [x] Pi SDK 1.1.0 extension action surface verified (escalate via Ask First if new adapter convention needed)
+- [x] `ext.action.list` / `ext.action.invoke` wired through `HostSession` without LLM turn, gated by ADR-0002 & project trust
+- [x] `pie.invokeAction(...)` exposed on `pie` Bridge; daemon tests and `npm run smoke` green
 
 ## T-006 (ready-for-agent)
 - [ ] Shipped `assistant` sample layout (local appearance override) + external «Todos & Schedule» & «Media Preview» Mods + sample extension actions

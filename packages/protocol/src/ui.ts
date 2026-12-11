@@ -77,3 +77,24 @@ export interface UiModTicketResult {
 	expiresAt: string;
 	csp: string;
 }
+
+export interface ExtActionInfo {
+	name: string;
+	label: string;
+	description: string;
+	extensionPath: string;
+	annotations?: {
+		readOnlyHint?: boolean;
+		destructiveHint?: boolean;
+		idempotentHint?: boolean;
+		openWorldHint?: boolean;
+	};
+}
+
+export interface ExtActionInvokeResult {
+	action: string;
+	toolCallId: string;
+	content: unknown;
+	details?: unknown;
+	durationMs: number;
+}

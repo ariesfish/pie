@@ -57,9 +57,11 @@ Closed 2026-12-11: added versioned `pie` Bridge (`mod-bridge.ts`) with `mod.json
 - **Blocked by**: T-004
 - **What to build**: First verify how `@earendil-works/pi-coding-agent@1.1.0` exposes loaded extensions and tool/action handlers (if an additional adapter export convention or SDK change is needed, pause and escalate per Spec Ask First before coding). Add `ext.action.list` and `ext.action.invoke` to the wire protocol and daemon `HostSession` so loaded Pi extensions can expose deterministic actions invocable without running an LLM turn, sharing the exact same implementation as agent tools and enforced by ADR-0002 permission policy and workspace trust boundaries (never opening raw arbitrary shell `exec` to Mods). Expose `invokeAction(action, args)` on the `pie` Bridge so external Mods can trigger extension actions directly.
 - **Acceptance criteria**:
-  - [ ] [check: `npm run check`] — daemon tests verify untrusted workspace rejection, ADR-0002 deny/ask/allow gating, deterministic result return without starting an LLM turn, and unknown-action error handling
-  - [ ] [check: `npm run smoke`] — smoke appends `ext.action.list` and `ext.action.invoke` assertions and passes all green
-  - [ ] [evidence: external Mod calls `pie.invokeAction(...)` through Bridge] — action executes deterministically and updates Mod state while respecting permission gating
+  - [x] [check: `npm run check`] — daemon tests verify untrusted workspace rejection, ADR-0002 deny/ask/allow gating, deterministic result return without starting an LLM turn, and unknown-action error handling
+  - [x] [check: `npm run smoke`] — smoke appends `ext.action.list` and `ext.action.invoke` assertions and passes all green
+  - [x] [evidence: external Mod calls `pie.invokeAction(...)` through Bridge] — action executes deterministically and updates Mod state while respecting permission gating
+
+Closed 2026-12-11: verified Pi SDK 1.1.0 natively exposes `extensionRunner.getAllRegisteredTools()`, `emitToolCall()`, and `createToolContext()` (no custom adapter protocol needed); added `ext.action.list` / `ext.action.invoke` through `HostSession` gated by ADR-0002 & project trust, wired `pie.invokeAction` in `mod-bridge.ts`, and extended daemon tests + `pie-smoke` (`npm run check` 106/106, `npm run smoke` ALL GREEN).
 
 ## [T-006] Personal assistant workbench sample (todos/schedule + chat + media preview) and companion verification
 

@@ -238,10 +238,24 @@ export async function handleModBridgeRequest(
 		case "action.invoke": {
 			if (!hasPerm("actions")) return { ok: false, error: "permission_denied:actions" };
 			if (!ctx.client) return { ok: false, error: "not_connected" };
-			const action = typeof args.action === "string" ? args.action : "";
+			const action = typeof args.action === "string" ? args.action.trim() : "";
 			if (!action) return { ok: false, error: "invalid_args" };
-			// Wired to `ext.action.invoke` in T-005.
-			return { ok: false, error: "not_implemented:ext.action.invoke" };
+			const sessionId = useConnectionStore.getState().sessionId;
+			if (!sessionId) return { ok: false, error: "no_active_session" };
+			const actionArgs =
+				args.args && typeof args.args === "object" && !Array.isArray(args.args)
+					? (args.args as Record<string, unknown>)
+					: {};
+			try {
+				const data = await ctx.client.request("ext.action.invoke", {
+					sessionId,
+					action,
+					args: actionArgs,
+				});
+				return { ok: true, data };
+			} catch (err) {
+				return { ok: false, error: err instanceof Error ? err.message : String(err) };
+			}
 		}
 
 		default:

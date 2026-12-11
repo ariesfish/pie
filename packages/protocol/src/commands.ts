@@ -11,6 +11,8 @@ import type { EntryId, RequestId, SessionId, WorkspaceId } from "./ids.js";
 import type { DesktopLayoutDocument } from "./layout.js";
 import type { SessionSnapshot } from "./tree.js";
 import type {
+	ExtActionInfo,
+	ExtActionInvokeResult,
 	UiDiagnosticError,
 	UiLayoutSummary,
 	UiMediaTicketResult,
@@ -544,6 +546,16 @@ export interface CommandMap {
 	"ui.mod.ticket": {
 		args: { workspaceId?: WorkspaceId; modId: string; ttlMs?: number };
 		result: UiModTicketResult;
+	};
+	/** List deterministic Extension Actions exposed by loaded Pi extensions on a session (excludes built-in shell tools). */
+	"ext.action.list": {
+		args: { sessionId: SessionId };
+		result: { actions: ExtActionInfo[] };
+	};
+	/** Deterministically invoke one loaded Pi Extension Action without starting an LLM turn (gated by ADR-0002). */
+	"ext.action.invoke": {
+		args: { sessionId: SessionId; action: string; args?: Record<string, unknown> };
+		result: ExtActionInvokeResult;
 	};
 }
 

@@ -153,4 +153,37 @@ describe("pie Mod Bridge contract", () => {
 		expect(sharedRes.ok).toBe(true);
 		expect(useDesktopLayoutStore.getState().sharedValues.selectedClip).toBe("clip.mp4");
 	});
+
+	it("forwards authorized action.invoke through ext.action.invoke on the active session", async () => {
+		const { useConnectionStore } = await import("@/stores/connection-store");
+		useConnectionStore.setState({ sessionId: "sess-action-1" });
+		const actionMod: UiModSummary = { ...sampleMod, permissions: ["actions"] };
+		const fakeClient = {
+			request: async (cmd: string, args: Record<string, unknown>) => {
+				if (cmd === "ext.action.invoke") {
+					return {
+						action: args.action,
+						toolCallId: "act-1",
+						content: [{ type: "text", text: "ok" }],
+						details: { items: ["a"] },
+						durationMs: 3,
+					};
+				}
+				throw new Error(`unexpected ${cmd}`);
+			},
+		};
+		const res = await handleModBridgeRequest(
+			{
+				mod: actionMod,
+				workspaceId: "/ws/bridge",
+				wsUrl: "ws://127.0.0.1:8760",
+				client: fakeClient as never,
+			},
+			"action.invoke",
+			{ action: "todos_list", args: {} },
+		);
+		expect(res.ok).toBe(true);
+		if (res.ok) expect((res.data as { action: string }).action).toBe("todos_list");
+		useConnectionStore.setState({ sessionId: null });
+	});
 });

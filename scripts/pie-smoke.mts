@@ -430,6 +430,39 @@ try {
 	if (!traversalRejected) throw new Error("expected media ticket traversal rejection");
 	ok("ui.media.ticket + HTTP Range 206 + traversal guard", `bytes 2-7="${rangeBody}"`);
 
+	// --- Deterministic Extension Actions (feature-composable-ui/T-005) ----------------
+	mkdirSync(join(workspace, ".pi", "extensions"), { recursive: true });
+	writeFileSync(
+		join(workspace, ".pi", "extensions", "smoke-action.js"),
+		`export default function (pi) {
+  pi.registerTool({
+    name: "smoke_ping",
+    label: "Smoke Ping",
+    description: "Deterministic ping action",
+    parameters: { type: "object", properties: { msg: { type: "string" } } },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    async execute(_id, params) {
+      return { content: [{ type: "text", text: "pong:" + (params.msg || "") }], details: { pong: params.msg } };
+    },
+  });
+}\n`,
+		"utf8",
+	);
+	const actionSess = await request("session.create", { workspaceId: workspace });
+	const actList = await request("ext.action.list", { sessionId: actionSess.sessionId });
+	if (!actList.actions.some((a: any) => a.name === "smoke_ping")) {
+		throw new Error("ext.action.list missing smoke_ping");
+	}
+	const actRes = await request("ext.action.invoke", {
+		sessionId: actionSess.sessionId,
+		action: "smoke_ping",
+		args: { msg: "pie" },
+	});
+	if (actRes.details?.pong !== "pie") {
+		throw new Error(`unexpected ext.action.invoke details: ${JSON.stringify(actRes.details)}`);
+	}
+	ok("ext.action.list + ext.action.invoke", `action=smoke_ping pong=${actRes.details.pong}`);
+
 	ws.close();
 	await server.stop();
 	rmSync(dir, { recursive: true, force: true });

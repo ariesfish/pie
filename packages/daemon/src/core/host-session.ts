@@ -17,18 +17,21 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type {
-	ConfigApplySessionResult,
-	ConfigFile,
-	ContextUsage,
-	EventData,
-	EventName,
-	ModelCatalogItem,
-	ModelRef,
-	SessionSnapshot,
-	SessionStateInfo,
-	ThinkingLevel,
-	TreeNodeMeta,
+import {
+	newId,
+	type ConfigApplySessionResult,
+	type ConfigFile,
+	type ContextUsage,
+	type EventData,
+	type EventName,
+	type ExtActionInfo,
+	type ExtActionInvokeResult,
+	type ModelCatalogItem,
+	type ModelRef,
+	type SessionSnapshot,
+	type SessionStateInfo,
+	type ThinkingLevel,
+	type TreeNodeMeta,
 } from "@pie/protocol";
 import {
 	buildStateInfo,
@@ -68,6 +71,8 @@ export interface HostSessionOptions {
 	permissionMode?: PermissionMode;
 	/** Permission card timeout. Default: PERMISSION_TIMEOUT_MS (10 min). */
 	permissionTimeoutMs?: number;
+	/** Whether project-level extensions/skills are trusted. Default: true for opened workspaces. */
+	projectTrusted?: boolean;
 }
 
 /** One attached client (daemon->client writer + presentation lock). */
@@ -156,6 +161,7 @@ export class HostSession {
 	private applyTail: Promise<void> = Promise.resolve();
 	/** Prompt/setModel must not interleave with a resource reload. */
 	private applyingConfig = false;
+	private readonly extensionsBound: Promise<void>;
 
 	private constructor(
 		readonly session: AgentSession,
@@ -179,7 +185,7 @@ export class HostSession {
 
 		// Bind our UI context + rpc-style mode so every extension (built-in or
 		// user-installed) renders through the Pie protocol.
-		void session
+		this.extensionsBound = session
 			.bindExtensions({ uiContext: ui, mode: "rpc" })
 			.catch((err) => console.error(`[host-session ${this.sessionId}] bindExtensions failed:`, err));
 	}
@@ -209,11 +215,9 @@ export class HostSession {
 		}
 
 		const settingsManager = SettingsManager.create(cwd, agentDir);
-		// A workspace the user explicitly opened through the daemon is trusted:
-		// project-level resources (.pi/extensions, .pi/skills, …) must load.
-		// Without this, pi's resource loader silently drops all of them
-		// (projectTrusted defaults to false here — the TUI asks interactively).
-		settingsManager.setProjectTrusted(true);
+		// A workspace the user explicitly opened through the daemon is trusted
+		// unless explicitly overridden (e.g. untrusted-workspace tests).
+		settingsManager.setProjectTrusted(opts.projectTrusted ?? true);
 		// Late-bound holder: the gate publishes through the host once it exists.
 		const holder: { host?: HostSession } = {};
 		const gate = new PermissionGate({
@@ -736,5 +740,75 @@ export class HostSession {
 
 	promptTemplatesOverview(): Array<{ name: string; description?: string }> {
 		return this.session.promptTemplates.map((t) => ({ name: t.name, description: t.description }));
+	}
+
+	/**
+	 * List deterministic Extension Actions exposed by loaded Pi extensions
+	 * (ADR-0009, T-005). Uses `extensionRunner.getAllRegisteredTools()` so
+	 * built-in core shell tools (bash/edit/write) are never exposed here.
+	 */
+	listExtensionActions(): ExtActionInfo[] {
+		return this.session.extensionRunner.getAllRegisteredTools().map((entry) => {
+			const def = entry.definition;
+			const annotations = def.annotations
+				? {
+						readOnlyHint: def.annotations.readOnlyHint,
+						destructiveHint: def.annotations.destructiveHint,
+						idempotentHint: def.annotations.idempotentHint,
+						openWorldHint: def.annotations.openWorldHint,
+					}
+				: undefined;
+			return {
+				name: def.name,
+				label: def.label ?? def.name,
+				description: def.description ?? "",
+				extensionPath: entry.sourceInfo.path,
+				...(annotations ? { annotations } : {}),
+			};
+		});
+	}
+
+	/**
+	 * Deterministically invoke a loaded Pi extension tool without starting an
+	 * LLM turn. Flows through `extensionRunner.emitToolCall` so ADR-0002
+	 * PermissionGate (and any other tool_call guard extensions) apply identically
+	 * to agent-initiated tool calls.
+	 */
+	async invokeExtensionAction(
+		action: string,
+		args: Record<string, unknown> = {},
+	): Promise<ExtActionInvokeResult> {
+		await this.extensionsBound;
+		const runner = this.session.extensionRunner;
+		const registered = runner.getAllRegisteredTools().find((t) => t.definition.name === action);
+		if (!registered) {
+			throw new HostSessionError(`Extension action not found: ${action}`, "not_found");
+		}
+		const def = registered.definition;
+		const toolCallId = newId("act");
+		const startedAt = Date.now();
+
+		const gateResult = await runner.emitToolCall({
+			type: "tool_call",
+			toolCallId,
+			toolName: action,
+			input: args,
+		} as never);
+		if (gateResult && "block" in gateResult && gateResult.block) {
+			throw new HostSessionError(
+				gateResult.reason ?? `${action} blocked by permission policy`,
+				"permission_denied",
+			);
+		}
+
+		const ctx = runner.createToolContext(toolCallId, undefined);
+		const result = await def.execute(toolCallId, args as never, undefined, undefined, ctx);
+		return {
+			action,
+			toolCallId,
+			content: result.content,
+			...(result.details !== undefined ? { details: result.details } : {}),
+			durationMs: Date.now() - startedAt,
+		};
 	}
 }

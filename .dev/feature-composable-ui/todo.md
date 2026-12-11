@@ -35,9 +35,9 @@ Feature namespace: `feature-composable-ui/T-001` … `T-007`.
 ## T-006 (ready-for-human)
 - [x] Shipped `assistant` sample layout (local appearance override) + external «Todos & Schedule» & «Media Preview» Mods + sample extension actions
 - [x] `scripts/ui-walkthrough.mjs` extended (existing 38 assertions untouched) covering switching, system-surface contrast, action invocation, Range media, hot reload, error fallback, and compact companion view
-- [ ] Screenshots captured under `.dev/audit/evidence/` and reviewed by owner (HITL sign-off — all 45 walkthrough assertions PASS; awaiting owner `[judgment]` review)
+- [x] Screenshots captured under `.dev/audit/evidence/` and reviewed by owner (HITL sign-off recorded 2026-12-11)
 
 ## T-007 (ready-for-human)
 - [x] Daemon generates version-synced `AGENTS.md` and `pie-mod.d.ts` matching live Bridge, commands, and CSS tokens
 - [x] Headless validator `npm run ui:check -- <path>` exits 0 / non-zero with exact diagnostics
-- [ ] Drift tests pass in `npm run check` and generated docs reviewed by owner (machine checks PASS; awaiting owner `[judgment]` review)
+- [x] Drift tests pass in `npm run check` and generated docs reviewed by owner (owner sign-off recorded 2026-12-11)

@@ -1,0 +1,59 @@
+/**
+ * Composable UI command handlers: ui.layouts.*, ui.mods.list,
+ * ui.workspace.setLayout, ui.shared.get/set (ADR-0009).
+ */
+
+import type { CommandRouter } from "../commands.js";
+import type { HandlerDeps } from "./deps.js";
+import { optionalString, requiredString } from "./args.js";
+import { UiServiceError } from "../../services/ui-service.js";
+
+export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): void {
+	router.register("ui.layouts.list", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		deps.uiService.ensureWatch(workspaceId);
+		return deps.uiService.listLayouts(workspaceId);
+	});
+
+	router.register("ui.layouts.get", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const id = requiredString(args, "id");
+		return deps.uiService.getLayout(workspaceId, id);
+	});
+
+	router.register("ui.layouts.clone", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const sourceId = requiredString(args, "sourceId");
+		const asId = requiredString(args, "as");
+		const rawScope = optionalString(args, "scope");
+		const scope: "global" | "project" = rawScope === "project" ? "project" : "global";
+		return deps.uiService.cloneLayout(workspaceId, sourceId, asId, scope);
+	});
+
+	router.register("ui.mods.list", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		deps.uiService.ensureWatch(workspaceId);
+		return deps.uiService.listMods(workspaceId);
+	});
+
+	router.register("ui.workspace.setLayout", async (args) => {
+		const workspaceId = requiredString(args, "workspaceId");
+		const rawLayout = args["layoutId"];
+		if (rawLayout !== null && typeof rawLayout !== "string") {
+			throw new UiServiceError("invalid_args", "layoutId must be a string or null");
+		}
+		return deps.uiService.setWorkspaceLayout(workspaceId, rawLayout);
+	});
+
+	router.register("ui.shared.get", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const key = optionalString(args, "key");
+		return deps.uiService.getShared(workspaceId, key);
+	});
+
+	router.register("ui.shared.set", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const key = requiredString(args, "key");
+		return deps.uiService.setShared(workspaceId, key, args["value"]);
+	});
+}

@@ -8,7 +8,9 @@
  */
 
 import type { EntryId, RequestId, SessionId, WorkspaceId } from "./ids.js";
+import type { DesktopLayoutDocument } from "./layout.js";
 import type { SessionSnapshot } from "./tree.js";
+import type { UiDiagnosticError, UiLayoutSummary, UiModSummary } from "./ui.js";
 import type { ContextUsage, FileVersionInfo, FsEntryInfo, FsReadResult, FsWriteResult, GitDiffFile, GitStatusResult, ModelCatalogItem, ModelRef, PackageInfo, ScopedModel, SessionEntry, SkillInfo, ThinkingLevel } from "./values.js";
 
 /** User-editable Pi config files; auth.json is intentionally excluded. */
@@ -471,6 +473,61 @@ export interface CommandMap {
 			settled: RequestId[];
 			unknown: RequestId[];
 		};
+	};
+
+	// --- composable UI hosting (ADR-0009, feature-composable-ui/T-002) ------------------
+	/** List resolved desktop layouts across all four tiers plus workspace default & diagnostics. */
+	"ui.layouts.list": {
+		args: { workspaceId?: WorkspaceId };
+		result: {
+			layouts: UiLayoutSummary[];
+			defaultLayoutId: string;
+			errors: UiDiagnosticError[];
+		};
+	};
+	/** Read one resolved desktop layout document. */
+	"ui.layouts.get": {
+		args: { workspaceId?: WorkspaceId; id: string };
+		result: {
+			summary: UiLayoutSummary;
+			layout: DesktopLayoutDocument;
+		};
+	};
+	/** Clone a layout (shipped or custom) into a writable global or project copy. */
+	"ui.layouts.clone": {
+		args: {
+			workspaceId?: WorkspaceId;
+			sourceId: string;
+			as: string;
+			scope?: "global" | "project";
+		};
+		result: {
+			summary: UiLayoutSummary;
+			layout: DesktopLayoutDocument;
+		};
+	};
+	/** List resolved external Mods across all four tiers plus diagnostics. */
+	"ui.mods.list": {
+		args: { workspaceId?: WorkspaceId };
+		result: {
+			mods: UiModSummary[];
+			errors: UiDiagnosticError[];
+		};
+	};
+	/** Persist or clear a workspace's default desktop layout binding. */
+	"ui.workspace.setLayout": {
+		args: { workspaceId: WorkspaceId; layoutId: string | null };
+		result: { workspaceId: WorkspaceId; defaultLayoutId: string };
+	};
+	/** Read shared UI state (per workspace or global when workspaceId omitted). */
+	"ui.shared.get": {
+		args: { workspaceId?: WorkspaceId; key?: string };
+		result: { values: Record<string, unknown> };
+	};
+	/** Write one shared UI state key (persisted atomically and broadcast via ui.changed). */
+	"ui.shared.set": {
+		args: { workspaceId?: WorkspaceId; key: string; value: unknown };
+		result: { values: Record<string, unknown> };
 	};
 }
 

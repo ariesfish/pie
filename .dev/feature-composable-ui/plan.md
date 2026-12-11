@@ -22,9 +22,11 @@ Closed 2026-12-11: shipped desktop Layout schema + validator (`@pie/protocol`), 
 - **Blocked by**: T-001
 - **What to build**: Extend the wire protocol additively with `ui.layouts.list`, `ui.layouts.get`, `ui.layouts.clone`, `ui.mods.list`, `ui.workspace.setLayout`, `ui.shared.get/set`, and `ui.changed` events (append in a dedicated `ui` section of `packages/protocol/src/commands.ts` and `events.ts`). Implement a daemon UI service that resolves layouts and Mods in four precedence tiers — project `<workspace>/.pi/pie/` > global `~/.pi/agent/pie/` > installed Pi Package UI assets > shipped read-only defaults — protects shipped files via clone-before-edit, watches files for live hot-reload pushes, and on invalid JSON/manifest retains the last known-good version while writing readable `*.error` diagnostics. Wire the desktop app to list/switch daemon-hosted layouts, remember each workspace's default layout, hot-reload on `ui.changed`, and surface non-blocking error banners without losing interactivity.
 - **Acceptance criteria**:
-  - [ ] [check: `npm run check`] — daemon unit tests cover four-tier precedence overrides, shipped read-only clone protection, watcher hot push, and last-good fallback with `*.error` output
-  - [ ] [check: `npm run smoke`] — smoke script appends `ui.*` end-to-end steps (list, clone, workspace layout binding, hot reload event, invalid layout fallback) and passes all green
-  - [ ] [evidence: switch between `coding` and a custom built-in-only layout on desktop, reopen workspace, then trigger escape reset] — layout restructures the window, persists per workspace, hot-reloads on file edit, and recovers via escape
+  - [x] [check: `npm run check`] — daemon unit tests cover four-tier precedence overrides, shipped read-only clone protection, watcher hot push, and last-good fallback with `*.error` output
+  - [x] [check: `npm run smoke`] — smoke script appends `ui.*` end-to-end steps (list, clone, workspace layout binding, hot reload event, invalid layout fallback) and passes all green
+  - [x] [evidence: switch between `coding` and a custom built-in-only layout on desktop, reopen workspace, then trigger escape reset] — layout restructures the window, persists per workspace, hot-reloads on file edit, and recovers via escape
+
+Closed 2026-12-11: added additive `ui.*` commands and `ui.changed` event (`@pie/protocol`), four-tier `UiService` with shipped clone guard, atomic workspace binding/shared state, watcher hot push, and last-good fallback + `*.error` diagnostics (`@pie/daemon`), wired `desktop-layout-store` + command center (`@pie/app`), and extended `pie-smoke` (`npm run check` 102/102, `npm run smoke` ALL GREEN).
 
 ## [T-003] Local HTTP Range media and Mod static asset service with short-lived tickets
 

@@ -9,6 +9,7 @@
 
 import type { EntryId, RequestId, SessionId } from "./ids.js";
 import type { SessionListItem } from "./commands.js";
+import type { UiChangedKind, UiDiagnosticError } from "./ui.js";
 import type {
 	ContextUsage,
 	ModelRef,
@@ -295,6 +296,15 @@ export interface EventPayloadMap {
 	"daemon.sessions.changed": SessionsChangedData;
 	/** Watched workspace files changed (batched paths, relative POSIX). */
 	"workspace.fs.changed": FsChangedData;
+	/** Daemon-hosted layouts, Mods, bindings, or shared UI state changed. */
+	"ui.changed": UiChangedData;
+}
+
+/** Payload of `ui.changed`. */
+export interface UiChangedData {
+	workspaceId?: string;
+	kinds: UiChangedKind[];
+	errors: UiDiagnosticError[];
 }
 
 /** Payload of `workspace.fs.changed`. */

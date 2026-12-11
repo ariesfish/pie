@@ -341,11 +341,14 @@ export const en = {
 		wrapToggle: "Wrap",
 	},
 	layout: {
+		section: "Layout",
+		switchTo: "Switch layout: {{name}}",
 		resetCoding: "Reset to coding layout",
 		unknownBlock: "Unknown block: {{kind}}",
 		modUnavailable: "Mod \"{{mod}}\" requires the Mod runtime",
 		resizePane: "Resize panel {{id}}",
 		errorUnknownLayout: "Layout \"{{id}}\" was not found.",
 		errorInvalidLayout: "Layout \"{{id}}\" is invalid and was skipped.",
+		diagnosticBanner: "UI config error in \"{{id}}\" ({{count}} issue(s)). Previous working version kept.",
 	},
 } as const;

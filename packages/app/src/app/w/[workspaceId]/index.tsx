@@ -32,6 +32,7 @@ export default function WorkspaceScreen() {
 	const routeWorkspaceId =
 		typeof params.workspaceId === "string" ? decodeURIComponent(params.workspaceId) : null;
 	const isCompact = useIsCompactFormFactor();
+	const conn = useConnectionStore((s) => s.conn);
 
 	useEffect(() => {
 		if (!routeWorkspaceId) return;
@@ -55,7 +56,10 @@ export default function WorkspaceScreen() {
 			sizes: { inspector: legacy.railWidth },
 			activeStack: legacy.explorerMode ? { inspector_stack: legacy.explorerMode } : {},
 		});
-	}, [routeWorkspaceId]);
+		if (conn) {
+			void useDesktopLayoutStore.getState().syncFromDaemon(conn, routeWorkspaceId);
+		}
+	}, [routeWorkspaceId, conn]);
 
 	const workspaceName = (routeWorkspaceId ?? "Pie").split("/").filter(Boolean).pop() ?? "Pie";
 	const error = useConnectionStore((s) => s.error);

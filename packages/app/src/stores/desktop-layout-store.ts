@@ -17,9 +17,20 @@ import {
 	resolveNodeState,
 	sanitizeLayoutInteractionState,
 	validateDesktopLayout,
+	type CommandArgs,
+	type CommandName,
+	type CommandResult,
 	type DesktopLayoutDocument,
 	type DesktopLayoutInteractionState,
+	type UiChangedData,
+	type UiDiagnosticError,
+	type UiLayoutSummary,
+	type UiModSummary,
 } from "@pie/protocol";
+
+export interface UiDaemonClient {
+	request<C extends CommandName>(cmd: C, args: CommandArgs<C>): Promise<CommandResult<C>>;
+}
 
 export type LayoutCommandName =
 	| "layout.toggle"
@@ -145,7 +156,14 @@ function hasLayout(
 interface DesktopLayoutState {
 	workspaceKey: string | null;
 	layouts: Record<string, DesktopLayoutDocument>;
+	layoutSummaries: UiLayoutSummary[];
+	mods: UiModSummary[];
+	diagnostics: UiDiagnosticError[];
+	sharedValues: Record<string, unknown>;
+	/** Incremented whenever daemon pushes mod changes so ModFrames hot-reload. */
+	modRevision: number;
 	activeLayoutId: string;
+	workspaceDefaultLayoutId: string;
 	interactionByLayout: Record<string, DesktopLayoutInteractionState>;
 	lastError: DesktopLayoutError | null;
 
@@ -154,6 +172,14 @@ interface DesktopLayoutState {
 		seedCodingInteraction?: Partial<DesktopLayoutInteractionState>,
 	) => void;
 	registerLayouts: (docs: DesktopLayoutDocument[]) => void;
+	syncFromDaemon: (
+		client: UiDaemonClient,
+		workspaceId: string,
+		opts?: { preserveActive?: boolean },
+	) => Promise<void>;
+	handleUiChanged: (client: UiDaemonClient, event: UiChangedData) => Promise<void>;
+	switchAndBindLayout: (client: UiDaemonClient | null, layoutId: string) => Promise<LayoutCommandResult>;
+	setSharedValue: (client: UiDaemonClient | null, key: string, value: unknown) => Promise<void>;
 	getActiveLayout: () => DesktopLayoutDocument;
 	getActiveInteraction: () => DesktopLayoutInteractionState;
 	runCommand: <K extends LayoutCommandName>(
@@ -171,7 +197,13 @@ interface DesktopLayoutState {
 export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 	workspaceKey: null,
 	layouts: defaultLayoutsMap(),
+	layoutSummaries: [{ id: "coding", name: "Coding", tier: "shipped", readonly: true }],
+	mods: [],
+	diagnostics: [],
+	sharedValues: {},
+	modRevision: 0,
 	activeLayoutId: "coding",
+	workspaceDefaultLayoutId: "coding",
 	interactionByLayout: {},
 	lastError: null,
 
@@ -225,6 +257,114 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 			? current.activeLayoutId
 			: "coding";
 		set({ layouts: nextLayouts, activeLayoutId, lastError });
+	},
+
+	async syncFromDaemon(client, workspaceId, opts) {
+		const [layoutsRes, modsRes, sharedRes] = await Promise.all([
+			client.request("ui.layouts.list", { workspaceId }),
+			client.request("ui.mods.list", { workspaceId }),
+			client.request("ui.shared.get", { workspaceId }),
+		]);
+
+		const nextLayouts: Record<string, DesktopLayoutDocument> = {
+			coding: SHIPPED_CODING_LAYOUT,
+		};
+		const fetched = await Promise.all(
+			layoutsRes.layouts.map((item) =>
+				client
+					.request("ui.layouts.get", { workspaceId, id: item.id })
+					.then((res) => res.layout)
+					.catch(() => null),
+			),
+		);
+		for (const doc of fetched) {
+			if (!doc) continue;
+			if (doc.id === "coding") continue;
+			const check = validateDesktopLayout(doc);
+			if (check.ok) nextLayouts[check.layout.id] = check.layout;
+		}
+
+		const current = get();
+		const preserve = Boolean(opts?.preserveActive);
+		const candidateActive = preserve
+			? current.activeLayoutId
+			: layoutsRes.defaultLayoutId;
+		const activeLayoutId = hasLayout(nextLayouts, candidateActive)
+			? candidateActive
+			: "coding";
+
+		const nextInteractions = { ...current.interactionByLayout };
+		for (const id of Object.keys(nextLayouts)) {
+			if (!Object.hasOwn(nextInteractions, id)) {
+				nextInteractions[id] = readInteraction(workspaceId, id);
+			}
+		}
+
+		const diagnostics: UiDiagnosticError[] = [
+			...layoutsRes.errors,
+			...modsRes.errors,
+		];
+
+		set({
+			workspaceKey: workspaceId,
+			layouts: nextLayouts,
+			layoutSummaries: layoutsRes.layouts,
+			mods: modsRes.mods,
+			diagnostics,
+			sharedValues: sharedRes.values,
+			activeLayoutId,
+			workspaceDefaultLayoutId: layoutsRes.defaultLayoutId,
+			interactionByLayout: nextInteractions,
+		});
+	},
+
+	async handleUiChanged(client, event) {
+		const ws = get().workspaceKey;
+		if (!ws) return;
+		if (event.workspaceId && event.workspaceId !== ws) return;
+		await get().syncFromDaemon(client, ws, {
+			preserveActive: !event.kinds.includes("binding"),
+		});
+		if (event.kinds.includes("mods")) {
+			set((prev) => ({ modRevision: prev.modRevision + 1 }));
+		}
+	},
+
+	async switchAndBindLayout(client, layoutId) {
+		const res = get().runCommand("layout.switch", { name: layoutId });
+		if (!res.ok) return res;
+		const ws = get().workspaceKey;
+		if (client && ws) {
+			try {
+				const bound = await client.request("ui.workspace.setLayout", {
+					workspaceId: ws,
+					layoutId,
+				});
+				set({ workspaceDefaultLayoutId: bound.defaultLayoutId });
+			} catch {
+				// Switching already applied locally; daemon binding failure is non-fatal.
+			}
+		}
+		return res;
+	},
+
+	async setSharedValue(client, key, value) {
+		const ws = get().workspaceKey;
+		set((prev) => ({
+			sharedValues: { ...prev.sharedValues, [key]: value },
+		}));
+		if (client) {
+			try {
+				const res = await client.request("ui.shared.set", {
+					...(ws ? { workspaceId: ws } : {}),
+					key,
+					value,
+				});
+				set({ sharedValues: res.values });
+			} catch {
+				// Keep optimistic local value on transient error.
+			}
+		}
 	},
 
 	getActiveLayout() {
@@ -419,7 +559,13 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 		set({
 			workspaceKey: null,
 			layouts: defaultLayoutsMap(),
+			layoutSummaries: [{ id: "coding", name: "Coding", tier: "shipped", readonly: true }],
+			mods: [],
+			diagnostics: [],
+			sharedValues: {},
+			modRevision: 0,
 			activeLayoutId: "coding",
+			workspaceDefaultLayoutId: "coding",
 			interactionByLayout: {},
 			lastError: null,
 		});

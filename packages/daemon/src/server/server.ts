@@ -24,6 +24,7 @@ import { FsService } from "../services/fs-service.js";
 import { GitService } from "../services/git-service.js";
 import { PackageService } from "../services/package-service.js";
 import { ConfigService } from "../services/config-service.js";
+import { UiService } from "../services/ui-service.js";
 import { HostSession, HostSessionError } from "../core/host-session.js";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { mapModelCatalog } from "../pi/adapter.js";
@@ -35,6 +36,7 @@ import { registerSessionCommands } from "./handlers/session.js";
 import { registerSystemCommands } from "./handlers/system.js";
 import { registerWorkspaceCommands } from "./handlers/workspace.js";
 import { registerConfigCommands } from "./handlers/config.js";
+import { registerUiCommands } from "./handlers/ui.js";
 import type { HandlerDeps, SessionEvent } from "./handlers/deps.js";
 
 export interface DaemonServerOptions {
@@ -63,6 +65,7 @@ export class DaemonServer {
 	readonly fsService = new FsService();
 	readonly gitService = new GitService();
 	readonly packageService = new PackageService();
+	readonly uiService: UiService;
 	private connections = new Map<string, ClientConnection>();
 	private wss?: WebSocketServer;
 	private startedAt = Date.now();
@@ -105,6 +108,22 @@ export class DaemonServer {
 				if (conn.subscribed.has(workspaceId)) conn.assignSeqAndSend(ev, data);
 			}
 		});
+		const resolvedAgentDir = opts.agentDir ?? opts.piAgentDir;
+		this.uiService = new UiService({
+			agentDir: resolvedAgentDir,
+			listPackageDirs: async (workspaceDir) => {
+				if (!workspaceDir) return [];
+				const { packages } = await this.packageService.list(workspaceDir, resolvedAgentDir);
+				return packages
+					.map((p) => p.installedPath)
+					.filter((p): p is string => typeof p === "string" && p.length > 0);
+			},
+		});
+		this.uiService.setBroadcaster((data) => {
+			for (const conn of this.connections.values()) {
+				if (conn.authenticated) conn.assignSeqAndSend("ui.changed", data);
+			}
+		});
 		this.registerHandlers();
 	}
 
@@ -143,6 +162,7 @@ export class DaemonServer {
 
 	async stop(): Promise<void> {
 		this.fsService.closeAll();
+		this.uiService.closeAll();
 		for (const conn of this.connections.values()) conn.close();
 		this.connections.clear();
 		for (const host of this.registry.open) host.dispose();
@@ -292,6 +312,7 @@ export class DaemonServer {
 			gitService: this.gitService,
 			packageService: this.packageService,
 			configService: new ConfigService(this.opts.agentDir ?? this.opts.piAgentDir),
+			uiService: this.uiService,
 			piVersion: this.opts.piVersion,
 			piAgentDir: this.opts.piAgentDir,
 			permissionMode: this.opts.permissionMode,
@@ -310,6 +331,7 @@ export class DaemonServer {
 		registerSessionCommands(this.router, deps);
 		registerResourceCommands(this.router, deps);
 		registerPermissionCommands(this.router, deps);
+		registerUiCommands(this.router, deps);
 	}
 
 	/** Session events flow to subscribed connections by sessionId. */

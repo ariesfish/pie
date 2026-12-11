@@ -14,6 +14,7 @@ import type { PermissionSettledData } from "@pie/protocol";
 
 import { useSessionListStore } from "./session-list-store";
 import { useWorkspaceStore } from "./workspace-store";
+import { useDesktopLayoutStore } from "./desktop-layout-store";
 
 export type ConnectionStatus = "idle" | "connecting" | "connected" | "failed" | "disconnected";
 export type SendDisposition = "queued" | "busy-confirmed" | "rejected";
@@ -623,6 +624,13 @@ export function applyStoreEvent(
 				else widgets[wid] = { sessionId, key, lines: [...(lines ?? [])], placement };
 				return { widgets };
 			});
+			break;
+		}
+		case "ui.changed": {
+			const conn = useConnectionStore.getState().conn;
+			if (conn) {
+				void useDesktopLayoutStore.getState().handleUiChanged(conn, event.data);
+			}
 			break;
 		}
 		default:

@@ -140,9 +140,19 @@ export function DesktopLayoutRenderer() {
 	const layout = useDesktopLayoutStore((s) => s.getActiveLayout());
 	const interaction = useDesktopLayoutStore((s) => s.getActiveInteraction());
 	const layoutError = useDesktopLayoutStore((s) => s.lastError);
+	const diagnostics = useDesktopLayoutStore((s) => s.diagnostics);
 	const escapeToCodingLayout = useDesktopLayoutStore((s) => s.escapeToCodingLayout);
 	const connectionError = useConnectionStore((s) => s.error);
 	const [resetFocused, setResetFocused] = useState(false);
+
+	const bannerMessage = layoutError
+		? formatLayoutError(layoutError, t)
+		: diagnostics.length > 0
+			? t("layout.diagnosticBanner", {
+					id: diagnostics[0]!.id,
+					count: diagnostics.length,
+				})
+			: null;
 
 	// Capture-phase escape shortcut (unbindable) + layout `keys` dispatcher.
 	useEffect(() => {
@@ -175,10 +185,10 @@ export function DesktopLayoutRenderer() {
 
 	return (
 		<View style={styles.rootFrame} testID={`desktop-layout-${layout.id}`}>
-			{layoutError ? (
+			{bannerMessage ? (
 				<View style={styles.systemErrorBar} testID="layout-error-banner">
 					<Text style={styles.systemErrorText} numberOfLines={2}>
-						{formatLayoutError(layoutError, t)}
+						{bannerMessage}
 					</Text>
 					<Pressable
 						accessibilityRole="button"

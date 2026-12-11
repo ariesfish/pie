@@ -349,6 +349,61 @@ try {
 	ok("skills.read (rejects unknown path)", badRead.message.slice(0, 40));
 	ok("fs.unwatch", `${JSON.stringify(unwatch) === "{}" ? "ok" : "?"}`);
 
+	// --- Composable UI hosting (feature-composable-ui/T-002) -------------------------
+	const uiList = await request("ui.layouts.list", { workspaceId: workspace });
+	if (uiList.defaultLayoutId !== "coding" || !uiList.layouts.some((l: any) => l.id === "coding")) {
+		throw new Error("ui.layouts.list missing shipped coding layout");
+	}
+	ok("ui.layouts.list", `${uiList.layouts.length} layout(s), default=${uiList.defaultLayoutId}`);
+
+	const cloned = await request("ui.layouts.clone", {
+		workspaceId: workspace,
+		sourceId: "coding",
+		as: "smoke-focus",
+		scope: "project",
+	});
+	if (cloned.summary.id !== "smoke-focus" || cloned.summary.tier !== "project") {
+		throw new Error("ui.layouts.clone returned unexpected summary");
+	}
+	ok("ui.layouts.clone", `${cloned.summary.id} (${cloned.summary.tier})`);
+
+	const boundLayout = await request("ui.workspace.setLayout", {
+		workspaceId: workspace,
+		layoutId: "smoke-focus",
+	});
+	if (boundLayout.defaultLayoutId !== "smoke-focus") {
+		throw new Error("ui.workspace.setLayout did not persist binding");
+	}
+	ok("ui.workspace.setLayout", `bound=${boundLayout.defaultLayoutId}`);
+
+	// Corrupt cloned layout on disk: daemon retains last good copy and reports diagnostics.
+	const cloneFile = join(workspace, ".pi", "pie", "layouts", "smoke-focus.json");
+	writeFileSync(cloneFile, "{ broken json", "utf8");
+	const afterBroken = await request("ui.layouts.list", { workspaceId: workspace });
+	const brokenDiag = afterBroken.errors.find((e: any) => e.id === "smoke-focus");
+	if (!brokenDiag) throw new Error("expected diagnostic error for broken layout");
+	const fallbackGet = await request("ui.layouts.get", {
+		workspaceId: workspace,
+		id: "smoke-focus",
+	});
+	if (!fallbackGet.layout || fallbackGet.layout.id !== "smoke-focus") {
+		throw new Error("expected last-good layout fallback");
+	}
+	ok("ui.layouts fallback on invalid JSON", `error recorded, fallback kept`);
+
+	const sharedSet = await request("ui.shared.set", {
+		workspaceId: workspace,
+		key: "smokeFlag",
+		value: 42,
+	});
+	const sharedGet = await request("ui.shared.get", { workspaceId: workspace, key: "smokeFlag" });
+	if (sharedSet.values.smokeFlag !== 42 || sharedGet.values.smokeFlag !== 42) {
+		throw new Error("ui.shared round-trip mismatch");
+	}
+	const uiEvents = events.filter((e) => e.ev === "ui.changed");
+	if (uiEvents.length === 0) throw new Error("expected at least one ui.changed event");
+	ok("ui.shared + ui.changed", `${uiEvents.length} ui.changed event(s)`);
+
 	ws.close();
 	await server.stop();
 	rmSync(dir, { recursive: true, force: true });

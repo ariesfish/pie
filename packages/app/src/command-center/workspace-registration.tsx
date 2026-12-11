@@ -18,12 +18,14 @@ import {
 
 import { getCommandCenterIcon } from "./icon";
 import { useCommandCenterActions } from "./provider";
+import type { CommandCenterContribution } from "./contributions";
 import {
 	buildWorkspaceCommandCenterContributions,
 	type WorkspaceCommandAction,
 	type WorkspaceCommandCenterSource,
 } from "./workspace-contributions";
 import { findLayoutNode } from "@pie/protocol";
+import { useConnectionStore } from "@/stores/connection-store";
 import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { useTabsStore } from "@/stores/tabs-store";
 import type { SplitNode } from "@/stores/workspace-layout-actions";
@@ -118,6 +120,8 @@ export function useWorkspaceCommandCenterRegistration(
 	const activeTabId = useTabsStore((s) => s.activeTabId);
 	const layout = useTabsStore((s) => s.layout);
 	const openFilePath = useWorkspaceStore((s) => s.openFilePath);
+	const layoutSummaries = useDesktopLayoutStore((s) => s.layoutSummaries);
+	const activeDesktopLayoutId = useDesktopLayoutStore((s) => s.activeLayoutId);
 
 	const source = useMemo<WorkspaceCommandCenterSource>(() => {
 		const paneTabs = findTabIds(layout.root, layout.focusedPaneId) ?? [];
@@ -166,10 +170,47 @@ export function useWorkspaceCommandCenterRegistration(
 		};
 	}, [activeTabId, layout, openFilePath, t, tabs]);
 
-	const actions = useMemo(
-		() => buildWorkspaceCommandCenterContributions(source),
-		[source],
-	);
+	const actions = useMemo<CommandCenterContribution[]>(() => {
+		const base = buildWorkspaceCommandCenterContributions(source);
+		const layoutActions: CommandCenterContribution[] = layoutSummaries
+			.filter((item) => item.id !== activeDesktopLayoutId)
+			.map((item, idx) => ({
+				id: `layout.switch.${item.id}`,
+				group: "layout",
+				groupRank: 0,
+				rank: idx,
+				keywords: ["layout", item.id, item.name, item.tier],
+				visibility: "always",
+				run: () => {
+					const conn = useConnectionStore.getState().conn;
+					void useDesktopLayoutStore.getState().switchAndBindLayout(conn, item.id);
+				},
+				presentation: {
+					kind: "action",
+					title: t("layout.switchTo", { name: item.name }),
+					sectionTitle: t("layout.section"),
+					icon: getCommandCenterIcon(PanelsTopLeft),
+				},
+			}));
+		const resetAction: CommandCenterContribution = {
+			id: "layout.reset.coding",
+			group: "layout",
+			groupRank: 0,
+			rank: layoutSummaries.length + 1,
+			keywords: ["layout", "reset", "coding", "escape"],
+			visibility: "always",
+			run: () => {
+				useDesktopLayoutStore.getState().escapeToCodingLayout();
+			},
+			presentation: {
+				kind: "action",
+				title: t("layout.resetCoding"),
+				sectionTitle: t("layout.section"),
+				icon: getCommandCenterIcon(PanelsTopLeft),
+			},
+		};
+		return [...base, ...layoutActions, resetAction];
+	}, [activeDesktopLayoutId, layoutSummaries, source, t]);
 
 	useCommandCenterActions({
 		sourceId: `workspace:${input.workspaceId ?? "none"}`,

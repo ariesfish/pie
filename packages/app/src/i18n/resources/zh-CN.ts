@@ -340,11 +340,14 @@ export const zhCN = {
 		wrapToggle: "自动换行",
 	},
 	layout: {
+		section: "布局",
+		switchTo: "切换布局：{{name}}",
 		resetCoding: "恢复默认编码布局",
 		unknownBlock: "未知内置块：{{kind}}",
 		modUnavailable: "外部 Mod「{{mod}}」需要 Mod 运行时",
 		resizePane: "调整面板 {{id}} 尺寸",
 		errorUnknownLayout: "未找到布局「{{id}}」。",
 		errorInvalidLayout: "布局「{{id}}」格式无效，已保持上一份可用布局。",
+		diagnosticBanner: "「{{id}}」UI 配置存在错误（共 {{count}} 项），已保留上一份可用版本。",
 	},
 } as const;

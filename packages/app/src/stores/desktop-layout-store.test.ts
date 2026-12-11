@@ -219,4 +219,97 @@ describe("desktop-layout-store command bus and escape recovery", () => {
 		).toBe(false);
 		expect(localStorage.getItem("pie-desktop-layout-state:/ws/demo:coding")).toBeNull();
 	});
+
+	it("syncs daemon-hosted layouts, workspace binding, diagnostics, and hot reloads on ui.changed", async () => {
+		const store = useDesktopLayoutStore.getState();
+		store.hydrate("/ws/hosted");
+
+		let currentName = "Focus v1";
+		let currentBound = "minimal";
+		const setLayoutCalls: Array<{ workspaceId: string; layoutId: string | null }> = [];
+		const fakeClient = {
+			request: async (cmd: string, args: Record<string, unknown>) => {
+				if (cmd === "ui.layouts.list") {
+					return {
+						layouts: [
+							{ id: "coding", name: "Coding", tier: "shipped", readonly: true },
+							{ id: "minimal", name: currentName, tier: "project", readonly: false },
+						],
+						defaultLayoutId: currentBound,
+						errors:
+							currentName === "Focus v1"
+								? []
+								: [
+										{
+											kind: "layout",
+											id: "broken",
+											tier: "project",
+											path: "/ws/hosted/.pi/pie/layouts/broken.json",
+											message: "Invalid JSON",
+										},
+									],
+					};
+				}
+				if (cmd === "ui.layouts.get") {
+					const id = args.id as string;
+					if (id === "coding") {
+						return {
+							summary: { id: "coding", name: "Coding", tier: "shipped", readonly: true },
+							layout: createCodingLayout(),
+						};
+					}
+					return {
+						summary: { id: "minimal", name: currentName, tier: "project", readonly: false },
+						layout: { ...minimalAssistantLayout, name: currentName },
+					};
+				}
+				if (cmd === "ui.mods.list") {
+					return {
+						mods: [
+							{
+								id: "todos",
+								name: "Todos",
+								tier: "project",
+								readonly: false,
+								entry: "index.html",
+								permissions: ["actions"],
+								networkAllowlist: [],
+							},
+						],
+						errors: [],
+					};
+				}
+				if (cmd === "ui.shared.get") {
+					return { values: { view: "today" } };
+				}
+				if (cmd === "ui.workspace.setLayout") {
+					setLayoutCalls.push(args as { workspaceId: string; layoutId: string | null });
+					currentBound = (args.layoutId as string | null) ?? "coding";
+					return { workspaceId: args.workspaceId, defaultLayoutId: currentBound };
+				}
+				throw new Error(`unexpected cmd ${cmd}`);
+			},
+		};
+
+		await useDesktopLayoutStore.getState().syncFromDaemon(fakeClient as never, "/ws/hosted");
+		expect(useDesktopLayoutStore.getState().activeLayoutId).toBe("minimal");
+		expect(useDesktopLayoutStore.getState().getActiveLayout().name).toBe("Focus v1");
+		expect(useDesktopLayoutStore.getState().mods.map((m) => m.id)).toEqual(["todos"]);
+		expect(useDesktopLayoutStore.getState().sharedValues.view).toBe("today");
+
+		// Simulate hot-reload push after disk edit + diagnostic error on another layout.
+		currentName = "Focus v2";
+		await useDesktopLayoutStore.getState().handleUiChanged(fakeClient as never, {
+			workspaceId: "/ws/hosted",
+			kinds: ["layouts"],
+			errors: [],
+		});
+		expect(useDesktopLayoutStore.getState().getActiveLayout().name).toBe("Focus v2");
+		expect(useDesktopLayoutStore.getState().diagnostics).toHaveLength(1);
+
+		// Switching and binding persists via ui.workspace.setLayout.
+		await useDesktopLayoutStore.getState().switchAndBindLayout(fakeClient as never, "coding");
+		expect(useDesktopLayoutStore.getState().activeLayoutId).toBe("coding");
+		expect(setLayoutCalls).toEqual([{ workspaceId: "/ws/hosted", layoutId: "coding" }]);
+	});
 });

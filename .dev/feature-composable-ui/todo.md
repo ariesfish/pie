@@ -11,10 +11,10 @@ Feature namespace: `feature-composable-ui/T-001` … `T-007`.
 - [x] `npm run check` green and `npm run ui-walkthrough` 38 assertions green with zero regression
 
 ## T-002 (ready-for-agent)
-- [ ] Additive `ui.*` commands and `ui.changed` wire events
-- [ ] Four-tier resolution (`.pi/pie/` > `~/.pi/agent/pie/` > Pi Package > shipped) + read-only clone protection
-- [ ] File watcher hot push + last-good fallback with `*.error` diagnostics
-- [ ] Desktop layout switching, per-workspace default binding, and `npm run smoke` green
+- [x] Additive `ui.*` commands and `ui.changed` wire events
+- [x] Four-tier resolution (`.pi/pie/` > `~/.pi/agent/pie/` > Pi Package > shipped) + read-only clone protection
+- [x] File watcher hot push + last-good fallback with `*.error` diagnostics
+- [x] Desktop layout switching, per-workspace default binding, and `npm run smoke` green
 
 ## T-003 (ready-for-agent)
 - [ ] `ui.media.ticket` short-lived single-path ticket issuance (no long-lived daemon token in iframe)

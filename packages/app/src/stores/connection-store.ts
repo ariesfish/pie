@@ -61,6 +61,8 @@ export interface ToolCallRecord {
 interface ConnectionState {
 	status: ConnectionStatus;
 	conn: PieConnection | null;
+	/** Daemon WebSocket URL (used to derive local HTTP origin; token is never stored here). */
+	wsUrl: string | null;
 	sessionId: string | null;
 	/** Bumped whenever the shared tree mutates; derive timelines off this. */
 	revision: number;
@@ -155,6 +157,7 @@ export interface PermissionCard {
 export const useConnectionStore = create<ConnectionState>((set, get) => ({
 	status: "idle",
 	conn: null,
+	wsUrl: null,
 	sessionId: null,
 	revision: 0,
 	olderHistory: { hasMore: false, cursor: null, loading: false },
@@ -183,7 +186,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 				transportFactory: createWsTransportFactory(wsUrl, Ctor),
 			});
 			conn.onEvent(applyStoreEvent);
-			set({ status: "connected", conn });
+			set({ status: "connected", conn, wsUrl });
 			void get().refreshModels();
 		} catch (err) {
 			set({
@@ -223,6 +226,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 			set({
 				status: "disconnected",
 				conn: null,
+				wsUrl: null,
 				sessionId: null,
 				streaming: false,
 				deltaText: "",

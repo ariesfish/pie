@@ -349,5 +349,10 @@ export const zhCN = {
 		errorUnknownLayout: "未找到布局「{{id}}」。",
 		errorInvalidLayout: "布局「{{id}}」格式无效，已保持上一份可用布局。",
 		diagnosticBanner: "「{{id}}」UI 配置存在错误（共 {{count}} 项），已保留上一份可用版本。",
+		modLoading: "正在加载 Mod「{{mod}}」…",
+		modReload: "重新加载 Mod",
+		modError: "Mod「{{mod}}」运行出错",
+		modNotFound: "未找到 Mod「{{mod}}」",
+		modDesktopOnly: "Mod「{{mod}}」仅在桌面端运行",
 	},
 } as const;

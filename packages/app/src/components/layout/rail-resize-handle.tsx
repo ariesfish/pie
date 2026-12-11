@@ -7,6 +7,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { isWeb } from "@/constants/platform";
 import { MAX_RAIL_WIDTH, MIN_RAIL_WIDTH } from "@/constants/layout";
+import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import type { ViewInstance } from "react-native";
 
 export type ResizeHandleEdge = "left" | "right" | "top" | "bottom";
@@ -63,6 +64,7 @@ export function RailResizeHandle({
 		.onBegin(() => {
 			startSizeRef.current = width;
 			setDragging(true);
+			useDesktopLayoutStore.getState().setDraggingSplit(true);
 		})
 		.onUpdate((event) => {
 			const rawDelta = vertical ? event.translationY : event.translationX;
@@ -70,8 +72,14 @@ export function RailResizeHandle({
 			const next = Math.max(min, Math.min(max, Math.round(startSizeRef.current + signedDelta)));
 			onResize(next);
 		})
-		.onEnd(() => setDragging(false))
-		.onFinalize(() => setDragging(false));
+		.onEnd(() => {
+			setDragging(false);
+			useDesktopLayoutStore.getState().setDraggingSplit(false);
+		})
+		.onFinalize(() => {
+			setDragging(false);
+			useDesktopLayoutStore.getState().setDraggingSplit(false);
+		});
 
 	const edgeStyle =
 		edge === "right"

@@ -141,6 +141,106 @@ function parseRangeHeader(
 	return { start, end: Math.min(end, totalSize - 1) };
 }
 
+/**
+ * Lightweight browser bootstrap script served at `/pie-mod-sdk.js`.
+ * Exposes `window.pie` inside sandboxed Mod iframes (`sandbox="allow-scripts"`):
+ * applies injected `--pie-*` CSS custom properties automatically, bridges
+ * reactive state and RPC calls over `postMessage`, and reports uncaught errors
+ * back to the host slot for isolated recovery.
+ */
+export const PIE_MOD_SDK_SOURCE = `(() => {
+  const CHANNEL = "pie-mod";
+  const VERSION = 1;
+  let seq = 0;
+  let currentState = null;
+  let currentProps = {};
+  let currentTheme = {};
+  const pending = new Map();
+  const initListeners = new Set();
+  const stateListeners = new Set();
+  const themeListeners = new Set();
+
+  function applyThemeVars(vars) {
+    if (!vars || typeof vars !== "object") return;
+    currentTheme = vars;
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(vars)) {
+      if (k.startsWith("--pie-") && typeof v === "string") {
+        root.style.setProperty(k, v);
+      }
+    }
+  }
+
+  function post(msg) {
+    window.parent.postMessage({ channel: CHANNEL, v: VERSION, ...msg }, "*");
+  }
+
+  function request(method, args = {}) {
+    const id = "m-" + (++seq);
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      post({ type: "request", id, method, args });
+    });
+  }
+
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== "object" || msg.channel !== CHANNEL || msg.v !== VERSION) return;
+    if (msg.type === "init" && msg.payload) {
+      currentProps = msg.payload.props || {};
+      currentState = msg.payload.state || null;
+      applyThemeVars(msg.payload.themeVars);
+      for (const cb of initListeners) cb(msg.payload);
+      if (currentState) for (const cb of stateListeners) cb(currentState);
+      for (const cb of themeListeners) cb(currentTheme);
+    } else if (msg.type === "state") {
+      currentState = msg.payload || null;
+      for (const cb of stateListeners) cb(currentState);
+    } else if (msg.type === "theme") {
+      applyThemeVars(msg.payload);
+      for (const cb of themeListeners) cb(currentTheme);
+    } else if (msg.type === "response" && typeof msg.id === "string") {
+      const entry = pending.get(msg.id);
+      if (!entry) return;
+      pending.delete(msg.id);
+      if (msg.ok) entry.resolve(msg.data);
+      else entry.reject(new Error(String(msg.error || "bridge_error")));
+    }
+  });
+
+  window.addEventListener("error", (ev) => {
+    post({ type: "error", message: String(ev.message || "Uncaught Mod error") });
+  });
+  window.addEventListener("unhandledrejection", (ev) => {
+    const reason = ev.reason;
+    post({ type: "error", message: String(reason && reason.message ? reason.message : reason || "Unhandled rejection") });
+  });
+
+  window.pie = Object.freeze({
+    version: VERSION,
+    getState: () => currentState,
+    getProps: () => currentProps,
+    getTheme: () => currentTheme,
+    onInit: (cb) => { initListeners.add(cb); return () => initListeners.delete(cb); },
+    onState: (cb) => { stateListeners.add(cb); if (currentState) cb(currentState); return () => stateListeners.delete(cb); },
+    onTheme: (cb) => { themeListeners.add(cb); return () => themeListeners.delete(cb); },
+    run: (command, args) => request("run", { command, args: args || {} }),
+    setShared: (key, value) => request("shared.set", { key, value }),
+    readFile: (path) => request("fs.read", { path }),
+    writeFile: (path, content, expectedRevision) => request("fs.write", { path, content, expectedRevision }),
+    getMediaUrl: (path) => request("media.ticket", { path }).then((r) => r.url),
+    getMediaTicket: (path) => request("media.ticket", { path }),
+    invokeAction: (action, args) => request("action.invoke", { action, args: args || {} }),
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => post({ type: "ready" }), { once: true });
+  } else {
+    post({ type: "ready" });
+  }
+})();
+`;
+
 export class UiHttpService {
 	private readonly mediaTickets = new Map<string, MediaTicketRecord>();
 	private readonly modTickets = new Map<string, ModTicketRecord>();
@@ -270,6 +370,25 @@ export class UiHttpService {
 	handleHttpRequest(req: IncomingMessage, res: ServerResponse): boolean {
 		const rawUrl = req.url ?? "";
 		const pathname = rawUrl.split("?")[0] ?? "";
+		if (pathname === "/pie-mod-sdk.js") {
+			if (req.method !== "GET" && req.method !== "HEAD") {
+				res.writeHead(405);
+				res.end();
+				return true;
+			}
+			const body = Buffer.from(PIE_MOD_SDK_SOURCE, "utf8");
+			res.writeHead(200, {
+				"content-type": "application/javascript; charset=utf-8",
+				"content-length": String(body.length),
+				"cache-control": "no-store",
+				"x-content-type-options": "nosniff",
+				"access-control-allow-origin": "*",
+				"cross-origin-resource-policy": "cross-origin",
+			});
+			if (req.method === "HEAD") res.end();
+			else res.end(body);
+			return true;
+		}
 		if (pathname.startsWith("/pie-media/")) {
 			this.serveMedia(req, res, pathname.slice("/pie-media/".length));
 			return true;

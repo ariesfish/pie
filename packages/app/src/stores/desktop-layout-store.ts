@@ -162,6 +162,8 @@ interface DesktopLayoutState {
 	sharedValues: Record<string, unknown>;
 	/** Incremented whenever daemon pushes mod changes so ModFrames hot-reload. */
 	modRevision: number;
+	/** True while a desktop split/panel resize drag is active (enables iframe pointer mask). */
+	isDraggingSplit: boolean;
 	activeLayoutId: string;
 	workspaceDefaultLayoutId: string;
 	interactionByLayout: Record<string, DesktopLayoutInteractionState>;
@@ -180,6 +182,7 @@ interface DesktopLayoutState {
 	handleUiChanged: (client: UiDaemonClient, event: UiChangedData) => Promise<void>;
 	switchAndBindLayout: (client: UiDaemonClient | null, layoutId: string) => Promise<LayoutCommandResult>;
 	setSharedValue: (client: UiDaemonClient | null, key: string, value: unknown) => Promise<void>;
+	setDraggingSplit: (active: boolean) => void;
 	getActiveLayout: () => DesktopLayoutDocument;
 	getActiveInteraction: () => DesktopLayoutInteractionState;
 	runCommand: <K extends LayoutCommandName>(
@@ -202,6 +205,7 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 	diagnostics: [],
 	sharedValues: {},
 	modRevision: 0,
+	isDraggingSplit: false,
 	activeLayoutId: "coding",
 	workspaceDefaultLayoutId: "coding",
 	interactionByLayout: {},
@@ -364,6 +368,12 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 			} catch {
 				// Keep optimistic local value on transient error.
 			}
+		}
+	},
+
+	setDraggingSplit(active) {
+		if (get().isDraggingSplit !== active) {
+			set({ isDraggingSplit: active });
 		}
 	},
 
@@ -564,6 +574,7 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 			diagnostics: [],
 			sharedValues: {},
 			modRevision: 0,
+			isDraggingSplit: false,
 			activeLayoutId: "coding",
 			workspaceDefaultLayoutId: "coding",
 			interactionByLayout: {},

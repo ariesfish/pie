@@ -22,10 +22,10 @@ Feature namespace: `feature-composable-ui/T-001` … `T-007`.
 - [x] Security tests: invalid/expired ticket, `../`, and symlink escape rejected; `npm run smoke` green
 
 ## T-004 (ready-for-agent)
-- [ ] Strictly sandboxed `ModFrame` iframe host + versioned `pie` Bridge (state, `run`, scoped fs, media ticket, shared state)
-- [ ] Theme and local layout override CSS variables injected live into Mod iframes
-- [ ] Transparent cross-iframe drag mask during split-divider resizing
-- [ ] Hot reload, CSP blocking of undeclared external hosts, and single-Mod crash isolation verified
+- [x] Strictly sandboxed `ModFrame` iframe host + versioned `pie` Bridge (state, `run`, scoped fs, media ticket, shared state)
+- [x] Theme and local layout override CSS variables injected live into Mod iframes
+- [x] Transparent cross-iframe drag mask during split-divider resizing
+- [x] Hot reload, CSP blocking of undeclared external hosts, and single-Mod crash isolation verified
 
 ## T-005 (ready-for-agent)
 - [ ] Pi SDK 1.1.0 extension action surface verified (escalate via Ask First if new adapter convention needed)

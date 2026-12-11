@@ -1,0 +1,156 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { DesktopLayoutDocument, UiModSummary } from "@pie/protocol";
+import {
+	buildModThemeCssVars,
+	handleModBridgeRequest,
+	PIE_MOD_BRIDGE_VERSION,
+} from "./mod-bridge";
+import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
+
+const sampleMod: UiModSummary = {
+	id: "todos",
+	name: "Todos",
+	tier: "project",
+	readonly: false,
+	entry: "index.html",
+	permissions: ["read_fs", "media"],
+	networkAllowlist: [],
+};
+
+const darkOverrideLayout: DesktopLayoutDocument = {
+	version: 1,
+	id: "dark-desk",
+	name: "Dark Desk",
+	appearance: {
+		surface0: "#111317",
+		foreground: "#F3F4F6",
+		fontSize: 15,
+	},
+	root: {
+		type: "row",
+		id: "root",
+		children: [
+			{
+				type: "block",
+				id: "panel_a",
+				size: { weight: 1 },
+				content: { mod: "todos" },
+			},
+		],
+	},
+};
+
+describe("pie Mod Bridge contract", () => {
+	beforeEach(() => {
+		useDesktopLayoutStore.getState().resetForTests();
+		useDesktopLayoutStore.getState().hydrate("/ws/bridge");
+		useDesktopLayoutStore.getState().registerLayouts([darkOverrideLayout]);
+	});
+
+	it("maps theme tokens and local layout appearance overrides into CSS variables", () => {
+		const vars = buildModThemeCssVars(
+			{
+				surface0: "#ffffff",
+				surface1: "#f6f7f9",
+				surface2: "#eef0f4",
+				surfaceCode: "#f8f9fb",
+				border: "#e4e7ec",
+				borderAccent: "#d0d5dd",
+				foreground: "#14161a",
+				foregroundMuted: "#4b5361",
+				foregroundExtraMuted: "#5d6678",
+				accent: "#14161a",
+				accentForeground: "#ffffff",
+				statusSuccess: "#1f7a4d",
+				statusWarning: "#9a6700",
+				statusDanger: "#b42318",
+			},
+			darkOverrideLayout.appearance,
+		);
+
+		expect(PIE_MOD_BRIDGE_VERSION).toBe(1);
+		expect(vars["--pie-surface-0"]).toBe("#111317");
+		expect(vars["--pie-surface-1"]).toBe("#f6f7f9");
+		expect(vars["--pie-foreground"]).toBe("#F3F4F6");
+		expect(vars["--pie-font-size"]).toBe("15px");
+	});
+
+	it("enforces mod.json permission gates and forwards authorized requests without leaking daemon token", async () => {
+		const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
+		const fakeClient = {
+			request: async (cmd: string, args: Record<string, unknown>) => {
+				calls.push({ cmd, args });
+				if (cmd === "fs.read") {
+					return { path: args.path, content: "hello", binary: false, truncated: false, bytes: 5 };
+				}
+				if (cmd === "ui.media.ticket") {
+					return {
+						ticket: "tkt-123",
+						urlPath: "/pie-media/tkt-123",
+						expiresAt: "2026-12-11T00:00:00Z",
+						mimeType: "video/mp4",
+						size: 42,
+					};
+				}
+				if (cmd === "ui.shared.set") {
+					return { values: { [String(args.key)]: args.value } };
+				}
+				throw new Error(`unexpected ${cmd}`);
+			},
+		};
+
+		const ctx = {
+			mod: sampleMod,
+			workspaceId: "/ws/bridge",
+			wsUrl: "ws://127.0.0.1:8760",
+			client: fakeClient as never,
+		};
+
+		// Authorized read_fs succeeds.
+		const readRes = await handleModBridgeRequest(ctx, "fs.read", { path: "notes.md" });
+		expect(readRes.ok).toBe(true);
+		if (readRes.ok) expect((readRes.data as { content: string }).content).toBe("hello");
+
+		// Unauthorized write_fs is denied before touching daemon.
+		const writeRes = await handleModBridgeRequest(ctx, "fs.write", {
+			path: "notes.md",
+			content: "hack",
+		});
+		expect(writeRes).toEqual({ ok: false, error: "permission_denied:write_fs" });
+		expect(calls.some((c) => c.cmd === "fs.write")).toBe(false);
+
+		// Unauthorized action.invoke is denied when `actions` not declared.
+		const actionRes = await handleModBridgeRequest(ctx, "action.invoke", {
+			action: "todos.toggle",
+			args: {},
+		});
+		expect(actionRes).toEqual({ ok: false, error: "permission_denied:actions" });
+
+		// Authorized media.ticket returns a clean HTTP URL with no daemon token.
+		const mediaRes = await handleModBridgeRequest(ctx, "media.ticket", { path: "clip.mp4" });
+		expect(mediaRes.ok).toBe(true);
+		if (mediaRes.ok) {
+			expect(mediaRes.data).toMatchObject({
+				url: "http://127.0.0.1:8760/pie-media/tkt-123",
+				mimeType: "video/mp4",
+				size: 42,
+			});
+		}
+
+		// Unified command bus `run` dispatches layout commands cleanly.
+		const runRes = await handleModBridgeRequest(ctx, "run", {
+			command: "layout.switch",
+			args: { name: "dark-desk" },
+		});
+		expect(runRes.ok).toBe(true);
+		expect(useDesktopLayoutStore.getState().activeLayoutId).toBe("dark-desk");
+
+		// Shared state update goes through daemon ui.shared.set.
+		const sharedRes = await handleModBridgeRequest(ctx, "shared.set", {
+			key: "selectedClip",
+			value: "clip.mp4",
+		});
+		expect(sharedRes.ok).toBe(true);
+		expect(useDesktopLayoutStore.getState().sharedValues.selectedClip).toBe("clip.mp4");
+	});
+});

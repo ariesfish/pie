@@ -27,6 +27,7 @@ import { getPanelRegistration, type PanelProps } from "@/panels/panel-registry";
 import type { SplitNode, SplitPane } from "@/stores/workspace-layout-actions";
 import { collectAllTabs } from "@/stores/workspace-layout-actions";
 import { useSessionListStore, sessionTitle } from "@/stores/session-list-store";
+import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { useTabsStore } from "@/stores/tabs-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
@@ -127,7 +128,10 @@ function SplitDivider({ row, onResize }: { row: boolean; onResize: (deltaPx: num
 	const startRef = useRef(0);
 	const pan = Gesture.Pan()
 		.minDistance(2)
-		.onBegin(() => setActive(true))
+		.onBegin(() => {
+			setActive(true);
+			useDesktopLayoutStore.getState().setDraggingSplit(true);
+		})
 		.onStart((event) => {
 			startRef.current = row ? event.absoluteX : event.absoluteY;
 		})
@@ -135,8 +139,14 @@ function SplitDivider({ row, onResize }: { row: boolean; onResize: (deltaPx: num
 			const delta = (row ? event.absoluteX : event.absoluteY) - startRef.current;
 			onResize(delta);
 		})
-		.onEnd(() => setActive(false))
-		.onFinalize(() => setActive(false));
+		.onEnd(() => {
+			setActive(false);
+			useDesktopLayoutStore.getState().setDraggingSplit(false);
+		})
+		.onFinalize(() => {
+			setActive(false);
+			useDesktopLayoutStore.getState().setDraggingSplit(false);
+		});
 	return (
 		<GestureDetector gesture={pan}>
 			<View

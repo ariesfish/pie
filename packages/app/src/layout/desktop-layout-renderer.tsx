@@ -33,6 +33,7 @@ import {
 	type InspectorMode,
 } from "@/components/workspace/inspector-modes";
 import { isWeb } from "@/constants/platform";
+import { ModFrame } from "@/layout/mod-frame";
 import { getBuiltinBlock } from "@/panels/panel-registry";
 import {
 	isLayoutEscapeKeyEvent,
@@ -570,18 +571,13 @@ function BlockContentView({
 		return <Component nodeId={nodeId} props={content.props} />;
 	}
 
-	// External iframe Mod runtime lands in T-004.
 	return (
-		<View style={styles.placeholder}>
-			<Text
-				style={[
-					styles.placeholderText,
-					appearance?.fontSize ? { fontSize: appearance.fontSize } : null,
-				]}
-			>
-				{t("layout.modUnavailable", { mod: content.mod })}
-			</Text>
-		</View>
+		<ModFrame
+			modId={content.mod}
+			nodeId={nodeId}
+			props={content.props}
+			appearance={appearance}
+		/>
 	);
 }
 

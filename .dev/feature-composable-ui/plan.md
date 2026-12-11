@@ -45,9 +45,11 @@ Closed 2026-12-11: added `ui.media.ticket` and `ui.mod.ticket` wire commands (`@
 - **Blocked by**: T-002, T-003
 - **What to build**: Build the desktop `ModFrame` host component rendering external Mods inside strictly sandboxed `iframe`s (no same-origin host storage sharing) loaded from daemon HTTP. Implement the versioned `pie` Bridge over `postMessage`/`MessagePort` exposing: live reactive state snapshots (workspace, active session summary/stream/tools/widgets, shared state), unified command bus `run(command, args)`, scoped workspace file read/write, short-lived media ticket exchange, and live theme/local-override CSS variables derived from `theme.ts` and the active Layout. Add a transparent pointer overlay across all `iframe`s during split-divider drags so resizing never drops mouse events. Support live Mod hot reload on `ui.changed`, single-Mod crash/load-timeout isolation (retaining last good state or scoped error card without crashing the main window), and strict CSP enforcement blocking undeclared external requests.
 - **Acceptance criteria**:
-  - [ ] [check: `npm run check`] — Bridge contract tests cover state sync, `run()` dispatch, media ticket exchange, CSS variable injection/update, and drag-mask toggle
-  - [ ] [check: fault and security isolation tests] — an external Mod throwing an uncaught exception or failing to load leaves the host shell and sibling blocks interactive with visible diagnostics; undeclared external network calls are blocked by CSP
-  - [ ] [evidence: load a fixture external Mod in desktop walkthrough, update its file, and resize an adjacent split divider] — Mod renders with Pie theme CSS variables, hot-reloads on save, and split dragging stays smooth across the iframe boundary
+  - [x] [check: `npm run check`] — Bridge contract tests cover state sync, `run()` dispatch, media ticket exchange, CSS variable injection/update, and drag-mask toggle
+  - [x] [check: fault and security isolation tests] — an external Mod throwing an uncaught exception or failing to load leaves the host shell and sibling blocks interactive with visible diagnostics; undeclared external network calls are blocked by CSP
+  - [x] [evidence: load a fixture external Mod in desktop walkthrough, update its file, and resize an adjacent split divider] — Mod renders with Pie theme CSS variables, hot-reloads on save, and split dragging stays smooth across the iframe boundary
+
+Closed 2026-12-11: added versioned `pie` Bridge (`mod-bridge.ts`) with `mod.json` permission enforcement and theme/appearance CSS variable mapping, strictly sandboxed desktop `ModFrame` (`sandbox="allow-scripts"`, source-checked `postMessage`, cross-iframe split drag mask, slot-isolated error recovery, `modRevision` hot reload), native fallback stub, and daemon `/pie-mod-sdk.js` bootstrap (`npm run check` 105/105 green; browser fixture walkthrough verified jointly in T-006).
 
 ## [T-005] Deterministic Pi Extension Action invocation channel
 

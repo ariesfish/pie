@@ -350,5 +350,10 @@ export const en = {
 		errorUnknownLayout: "Layout \"{{id}}\" was not found.",
 		errorInvalidLayout: "Layout \"{{id}}\" is invalid and was skipped.",
 		diagnosticBanner: "UI config error in \"{{id}}\" ({{count}} issue(s)). Previous working version kept.",
+		modLoading: "Loading Mod \"{{mod}}\"…",
+		modReload: "Reload Mod",
+		modError: "Mod \"{{mod}}\" encountered an error",
+		modNotFound: "Mod \"{{mod}}\" was not found",
+		modDesktopOnly: "Mod \"{{mod}}\" is available on desktop",
 	},
 } as const;

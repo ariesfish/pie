@@ -26,6 +26,7 @@ import { PackageService } from "../services/package-service.js";
 import { ConfigService } from "../services/config-service.js";
 import { UiService } from "../services/ui-service.js";
 import { UiHttpService } from "../services/ui-http-service.js";
+import { syncGeneratedUiDocs } from "../services/ui-docs-generator.js";
 import { HostSession, HostSessionError } from "../core/host-session.js";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { mapModelCatalog } from "../pi/adapter.js";
@@ -134,6 +135,11 @@ export class DaemonServer {
 
 	/** Start HTTP+WS. Resolves when listening. */
 	async start(): Promise<{ host: string; port: number }> {
+		try {
+			syncGeneratedUiDocs(this.opts.agentDir ?? this.opts.piAgentDir);
+		} catch {
+			// Best-effort doc sync (read-only/ephemeral agent dirs stay functional).
+		}
 		const http = createServer((req, res) => {
 			if (this.uiHttpService.handleHttpRequest(req, res)) {
 				return;

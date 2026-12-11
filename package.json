@@ -26,6 +26,7 @@
     "dev": "npm run dev:daemon",
     "daemon": "tsx packages/daemon/src/index.ts",
     "smoke": "tsx scripts/pie-smoke.mts",
+    "ui:check": "tsx scripts/ui-check.mts",
     "ui-walkthrough": "node scripts/ui-walkthrough.mjs",
     "check": "npm run typecheck && npm run test",
     "app": "npm run start -w @pie/app",

@@ -37,7 +37,7 @@ Feature namespace: `feature-composable-ui/T-001` … `T-007`.
 - [ ] `scripts/ui-walkthrough.mjs` extended (existing 38 assertions untouched) covering switching, system-surface contrast, action invocation, Range media, hot reload, error fallback, and compact companion view
 - [ ] Screenshots captured under `.dev/audit/evidence/` and reviewed by owner (HITL sign-off)
 
-## T-007 (ready-for-agent)
-- [ ] Daemon generates version-synced `AGENTS.md` and `pie-mod.d.ts` matching live Bridge, commands, and CSS tokens
-- [ ] Headless validator `npm run ui:check -- <path>` exits 0 / non-zero with exact diagnostics
-- [ ] Drift tests pass in `npm run check` and generated docs reviewed by owner
+## T-007 (ready-for-human)
+- [x] Daemon generates version-synced `AGENTS.md` and `pie-mod.d.ts` matching live Bridge, commands, and CSS tokens
+- [x] Headless validator `npm run ui:check -- <path>` exits 0 / non-zero with exact diagnostics
+- [ ] Drift tests pass in `npm run check` and generated docs reviewed by owner (machine checks PASS; awaiting owner `[judgment]` review)

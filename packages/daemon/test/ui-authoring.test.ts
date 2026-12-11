@@ -1,0 +1,135 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	BUILTIN_BLOCK_KINDS,
+	createCodingLayout,
+	LAYOUT_COLOR_TOKENS,
+	LAYOUT_ESCAPE_SHORTCUT,
+	UI_MOD_PERMISSIONS,
+} from "@pie/protocol";
+import { PIE_MOD_SDK_SOURCE } from "../src/services/ui-http-service.js";
+import {
+	generatePieModDts,
+	generatePieUiAgentsMd,
+	syncGeneratedUiDocs,
+} from "../src/services/ui-docs-generator.js";
+import { validateUiPath } from "../src/services/ui-validator.js";
+
+describe("Agent self-authoring UI loop (T-007): generated docs & headless validator", () => {
+	let root: string;
+
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), "pie-ui-authoring-"));
+	});
+
+	afterEach(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	it("generates AGENTS.md and pie-mod.d.ts strictly synced with protocol constants and SDK", () => {
+		const agentsMd = generatePieUiAgentsMd();
+		const dts = generatePieModDts();
+
+		for (const kind of BUILTIN_BLOCK_KINDS) {
+			expect(agentsMd).toContain(kind);
+		}
+		for (const token of LAYOUT_COLOR_TOKENS) {
+			expect(agentsMd).toContain(token);
+		}
+		for (const perm of UI_MOD_PERMISSIONS) {
+			expect(agentsMd).toContain(perm);
+		}
+		expect(agentsMd).toContain(LAYOUT_ESCAPE_SHORTCUT);
+
+		// Drift guard: every method declared on PieModApi in pie-mod.d.ts must exist in PIE_MOD_SDK_SOURCE.
+		const methods = [
+			"getState",
+			"getProps",
+			"getTheme",
+			"onInit",
+			"onState",
+			"onTheme",
+			"run",
+			"setShared",
+			"readFile",
+			"writeFile",
+			"getMediaUrl",
+			"getMediaTicket",
+			"invokeAction",
+		];
+		for (const method of methods) {
+			expect(dts).toContain(`${method}(`);
+			expect(PIE_MOD_SDK_SOURCE).toContain(`${method}:`);
+		}
+
+		const written = syncGeneratedUiDocs(root);
+		expect(existsSync(written.agentsMdPath)).toBe(true);
+		expect(existsSync(written.dtsPath)).toBe(true);
+		expect(readFileSync(written.agentsMdPath, "utf8")).toBe(agentsMd);
+		expect(readFileSync(written.dtsPath, "utf8")).toBe(dts);
+	});
+
+	it("validates valid and broken layouts and Mods with exact diagnostics", () => {
+		// Valid layout
+		const validLayoutPath = join(root, "coding-copy.json");
+		writeFileSync(
+			validLayoutPath,
+			JSON.stringify({ ...createCodingLayout(), id: "coding-copy", readonly: false }),
+			"utf8",
+		);
+		const okLayout = validateUiPath(validLayoutPath);
+		expect(okLayout.ok).toBe(true);
+		expect(okLayout.kind).toBe("layout");
+
+		// Broken layout (rebinds escape shortcut + mismatched filename)
+		const badLayoutPath = join(root, "bad.json");
+		writeFileSync(
+			badLayoutPath,
+			JSON.stringify({
+				...createCodingLayout(),
+				id: "other-id",
+				keys: { [LAYOUT_ESCAPE_SHORTCUT]: "layout.reset" },
+			}),
+			"utf8",
+		);
+		const badLayout = validateUiPath(badLayoutPath);
+		expect(badLayout.ok).toBe(false);
+		expect(badLayout.errors.some((e) => e.includes(LAYOUT_ESCAPE_SHORTCUT))).toBe(true);
+		expect(badLayout.errors.some((e) => e.includes("does not match filename"))).toBe(true);
+
+		// Valid Mod directory
+		const validModDir = join(root, "good-mod");
+		mkdirSync(validModDir, { recursive: true });
+		writeFileSync(
+			join(validModDir, "mod.json"),
+			JSON.stringify({
+				id: "good-mod",
+				name: "Good Mod",
+				entry: "index.html",
+				permissions: ["actions"],
+			}),
+			"utf8",
+		);
+		writeFileSync(join(validModDir, "index.html"), "<!doctype html><script src='/pie-mod-sdk.js'></script>", "utf8");
+		writeFileSync(join(validModDir, "app.js"), "const x = 1 + 2;\n", "utf8");
+		const okMod = validateUiPath(validModDir);
+		expect(okMod.ok).toBe(true);
+		expect(okMod.kind).toBe("mod");
+
+		// Broken Mod directory (missing entry + JS syntax error)
+		const badModDir = join(root, "bad-mod");
+		mkdirSync(badModDir, { recursive: true });
+		writeFileSync(
+			join(badModDir, "mod.json"),
+			JSON.stringify({ id: "bad-mod", name: "Bad Mod", entry: "missing.html" }),
+			"utf8",
+		);
+		writeFileSync(join(badModDir, "broken.js"), "function nope( { return ??? }\n", "utf8");
+		const badMod = validateUiPath(badModDir);
+		expect(badMod.ok).toBe(false);
+		expect(badMod.errors.some((e) => e.includes("missing.html"))).toBe(true);
+		expect(badMod.errors.some((e) => e.includes("broken.js"))).toBe(true);
+	});
+});

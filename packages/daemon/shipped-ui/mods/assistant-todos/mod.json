@@ -1,0 +1,8 @@
+{
+  "id": "assistant-todos",
+  "name": "Todos & Schedule",
+  "entry": "index.html",
+  "version": "0.1.0",
+  "permissions": ["actions", "read_fs"],
+  "networkAllowlist": []
+}

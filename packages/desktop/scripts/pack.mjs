@@ -58,6 +58,9 @@ for (const name of ["protocol", "client", "daemon"]) {
 	if (name === "daemon" && existsSync(join(src, "public"))) {
 		cpSync(join(src, "public"), join(dst, "public"), { recursive: true });
 	}
+	if (name === "daemon" && existsSync(join(src, "shipped-ui"))) {
+		cpSync(join(src, "shipped-ui"), join(dst, "shipped-ui"), { recursive: true });
+	}
 	if (name === "daemon" && existsSync(join(src, "scripts"))) {
 		// daemon embeds no repo-relative scripts at runtime; skipped.
 	}

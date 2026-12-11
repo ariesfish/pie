@@ -177,7 +177,7 @@ interface DesktopLayoutState {
 	syncFromDaemon: (
 		client: UiDaemonClient,
 		workspaceId: string,
-		opts?: { preserveActive?: boolean },
+		opts?: { preserveActive?: boolean; bumpModRevision?: boolean },
 	) => Promise<void>;
 	handleUiChanged: (client: UiDaemonClient, event: UiChangedData) => Promise<void>;
 	switchAndBindLayout: (client: UiDaemonClient | null, layoutId: string) => Promise<LayoutCommandResult>;
@@ -309,7 +309,7 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 			...modsRes.errors,
 		];
 
-		set({
+		set((prev) => ({
 			workspaceKey: workspaceId,
 			layouts: nextLayouts,
 			layoutSummaries: layoutsRes.layouts,
@@ -319,7 +319,8 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 			activeLayoutId,
 			workspaceDefaultLayoutId: layoutsRes.defaultLayoutId,
 			interactionByLayout: nextInteractions,
-		});
+			modRevision: opts?.bumpModRevision ? prev.modRevision + 1 : prev.modRevision,
+		}));
 	},
 
 	async handleUiChanged(client, event) {
@@ -328,10 +329,8 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 		if (event.workspaceId && event.workspaceId !== ws) return;
 		await get().syncFromDaemon(client, ws, {
 			preserveActive: !event.kinds.includes("binding"),
+			bumpModRevision: event.kinds.includes("mods"),
 		});
-		if (event.kinds.includes("mods")) {
-			set((prev) => ({ modRevision: prev.modRevision + 1 }));
-		}
 	},
 
 	async switchAndBindLayout(client, layoutId) {

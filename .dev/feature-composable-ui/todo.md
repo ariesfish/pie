@@ -32,10 +32,10 @@ Feature namespace: `feature-composable-ui/T-001` … `T-007`.
 - [x] `ext.action.list` / `ext.action.invoke` wired through `HostSession` without LLM turn, gated by ADR-0002 & project trust
 - [x] `pie.invokeAction(...)` exposed on `pie` Bridge; daemon tests and `npm run smoke` green
 
-## T-006 (ready-for-agent)
-- [ ] Shipped `assistant` sample layout (local appearance override) + external «Todos & Schedule» & «Media Preview» Mods + sample extension actions
-- [ ] `scripts/ui-walkthrough.mjs` extended (existing 38 assertions untouched) covering switching, system-surface contrast, action invocation, Range media, hot reload, error fallback, and compact companion view
-- [ ] Screenshots captured under `.dev/audit/evidence/` and reviewed by owner (HITL sign-off)
+## T-006 (ready-for-human)
+- [x] Shipped `assistant` sample layout (local appearance override) + external «Todos & Schedule» & «Media Preview» Mods + sample extension actions
+- [x] `scripts/ui-walkthrough.mjs` extended (existing 38 assertions untouched) covering switching, system-surface contrast, action invocation, Range media, hot reload, error fallback, and compact companion view
+- [ ] Screenshots captured under `.dev/audit/evidence/` and reviewed by owner (HITL sign-off — all 45 walkthrough assertions PASS; awaiting owner `[judgment]` review)
 
 ## T-007 (ready-for-human)
 - [x] Daemon generates version-synced `AGENTS.md` and `pie-mod.d.ts` matching live Bridge, commands, and CSS tokens

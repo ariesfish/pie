@@ -82,7 +82,7 @@ mods/<name>/
 
 ### Sandbox & Security Boundaries
 
-- Mods run inside a strict \`<iframe sandbox="allow-scripts">\` (no \`allow-same-origin\`, no host storage sharing, \`Referrer-Policy: no-referrer\`).
+- Mods run inside a strict \`<iframe sandbox="allow-scripts">\` (no \`allow-same-origin\`, no \`allow-forms\`, no host storage sharing, \`Referrer-Policy: no-referrer\`). Use \`<button type="button">\` + \`click\`/\`keydown\` handlers rather than native \`<form>\` submission.
 - **No arbitrary shell \`exec\`**: domain operations live in Pi extensions and are invoked deterministically via \`pie.invokeAction(name, args)\` (no LLM turn, enforced by ADR-0002 permissions and project trust).
 - Valid \`mod.json\` permissions: ${permsList}.
 - External network requests are blocked by default (\`connect-src 'none'\`). Declare both \`"network"\` in \`permissions\` and explicit origins in \`networkAllowlist\`.

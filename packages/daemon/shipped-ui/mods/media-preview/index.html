@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Media Preview</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--pie-surface-1, #f6f7f9);
+      color: var(--pie-foreground, #14161a);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .shell { display: flex; flex-direction: column; height: 100%; padding: 12px; gap: 10px; }
+    .title { font-size: 14px; font-weight: 600; margin: 0; }
+    .controls { display: flex; gap: 6px; }
+    input[type="text"] {
+      flex: 1;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--pie-border-strong, #d0d5dd);
+      background: var(--pie-surface-0, #ffffff);
+      color: var(--pie-foreground, #14161a);
+      font-size: 12.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    button {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 6px;
+      border: 1px solid var(--pie-accent, #14161a);
+      background: var(--pie-accent, #14161a);
+      color: var(--pie-on-accent, #ffffff);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      border: 1px solid var(--pie-border, #e4e7ec);
+      background: var(--pie-surface-0, #ffffff);
+      padding: 12px;
+      overflow: hidden;
+    }
+    .stage img, .stage video { max-width: 100%; max-height: 100%; border-radius: 6px; }
+    .stage audio { width: 100%; }
+    .meta {
+      font-size: 12px;
+      color: var(--pie-foreground-muted, #4b5361);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <h1 class="title">Media Preview</h1>
+    <div class="controls" id="open-form">
+      <input type="text" id="path-input" aria-label="Media path" placeholder="voice-note.wav or cover.svg" />
+      <button type="button" id="open-btn">Load</button>
+    </div>
+    <div class="stage" id="media-stage">
+      <span class="meta">Select a scheduled attachment or enter a workspace media path.</span>
+    </div>
+    <div class="meta" id="media-meta">No media loaded</div>
+  </div>
+  <script src="/pie-mod-sdk.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

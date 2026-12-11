@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "id": "assistant",
+  "name": "Personal Assistant",
+  "readonly": true,
+  "appearance": {
+    "surface0": "#FAFBFD",
+    "surface1": "#F1F4F8",
+    "surface2": "#E6EBF2",
+    "border": "#D8DFE9",
+    "foreground": "#14161A",
+    "foregroundMuted": "#4B5361",
+    "fontSize": 15
+  },
+  "keys": {
+    "ctrl+shift+m": "layout.toggle:assistant_media"
+  },
+  "root": {
+    "type": "column",
+    "id": "root",
+    "background": "surface0",
+    "children": [
+      {
+        "type": "block",
+        "id": "workspace_header",
+        "content": { "builtin": "workspace_header" }
+      },
+      {
+        "type": "row",
+        "id": "assistant_body",
+        "size": { "weight": 1 },
+        "divider": { "width": 1, "color": "border" },
+        "children": [
+          {
+            "type": "column",
+            "id": "assistant_left",
+            "size": { "px": 300 },
+            "min": 240,
+            "max": 480,
+            "resizable": true,
+            "background": "surface1",
+            "children": [
+              {
+                "type": "block",
+                "id": "todos_panel",
+                "size": { "weight": 1 },
+                "content": { "mod": "assistant-todos" }
+              }
+            ]
+          },
+          {
+            "type": "block",
+            "id": "assistant_chat",
+            "size": { "weight": 1 },
+            "content": { "builtin": "session" }
+          },
+          {
+            "type": "column",
+            "id": "assistant_media",
+            "size": { "px": 320 },
+            "min": 240,
+            "max": 520,
+            "resizable": true,
+            "background": "surface1",
+            "children": [
+              {
+                "type": "block",
+                "id": "media_panel",
+                "size": { "weight": 1 },
+                "content": { "mod": "media-preview" }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

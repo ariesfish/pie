@@ -131,6 +131,7 @@ async function main() {
 	try {
 		await runAssertions(appUrl, workspace);
 		await runRenameEvidence(appUrl, workspace, agentDir);
+		await runComposableUiEvidence(appUrl, workspace);
 	} catch (error) {
 		results.push(`CRASH ${String(error?.stack || error)}`);
 		process.exitCode = 1;
@@ -765,6 +766,200 @@ async function runRenameEvidence(appUrl, workspacePath, agentDir) {
 		}
 		check("R11 phone shows the same session name as the desktop", phoneSees);
 		await shot(phone, "17-phone-sessions");
+
+		wire.ws.close();
+	} finally {
+		await browser.close();
+	}
+}
+
+/** Build a valid minimal 16-bit mono PCM WAV buffer for real <audio> + HTTP Range verification. */
+function makeMinimalWavBuffer() {
+	const sampleRate = 8000;
+	const numSamples = 800; // 0.1s silence
+	const dataSize = numSamples * 2;
+	const buf = Buffer.alloc(44 + dataSize);
+	buf.write("RIFF", 0);
+	buf.writeUInt32LE(36 + dataSize, 4);
+	buf.write("WAVE", 8);
+	buf.write("fmt ", 12);
+	buf.writeUInt32LE(16, 16);
+	buf.writeUInt16LE(1, 20); // PCM
+	buf.writeUInt16LE(1, 22); // mono
+	buf.writeUInt32LE(sampleRate, 24);
+	buf.writeUInt32LE(sampleRate * 2, 28);
+	buf.writeUInt16LE(2, 32);
+	buf.writeUInt16LE(16, 34);
+	buf.write("data", 36);
+	buf.writeUInt32LE(dataSize, 40);
+	return buf;
+}
+
+/**
+ * feature-composable-ui/T-006 end-to-end verification:
+ *   C1 coding -> Personal Assistant layout switch + sandboxed iframes
+ *   C2 external Todos Mod <-> Pi Extension Action round-trip (zero LLM turn)
+ *   C3 cross-Mod shared state + short-lived HTTP Range 206 media preview (no token leak)
+ *   C4 project Mod override live hot-reload on disk save
+ *   C5 broken layout JSON retains active layout, writes *.error, shows DESIGN.md system banner
+ *   C6 Ctrl+Alt+Shift+Escape unconditionally restores shipped coding layout
+ *   C7 compact (<720px) stays on companion view even when workspace is bound to assistant
+ */
+async function runComposableUiEvidence(appUrl, workspacePath) {
+	// Seed sample extension + workspace media after legacy 38 assertions finish.
+	const extSrc = join(ROOT, "packages", "daemon", "shipped-ui", "extensions", "assistant-todos.js");
+	mkdirSync(join(workspacePath, ".pi", "extensions"), { recursive: true });
+	cpSync(extSrc, join(workspacePath, ".pi", "extensions", "assistant-todos.js"));
+	writeFileSync(join(workspacePath, "voice-note.wav"), makeMinimalWavBuffer());
+	writeFileSync(
+		join(workspacePath, "cover.svg"),
+		`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" rx="12" fill="#F1F4F8"/><rect x="24" y="24" width="272" height="132" rx="8" fill="#FFFFFF" stroke="#D0D5DD"/><text x="44" y="88" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#14161A">Pie Assistant Media</text><text x="44" y="114" font-family="monospace" font-size="12" fill="#4B5361">cover.svg · ticket stream</text></svg>\n`,
+		"utf8",
+	);
+
+	const { chromium } = loadPlaywright();
+	const browser = await chromium.launch({ channel: "chrome", headless: true });
+	try {
+		const wire = new WirePeer(`ws://127.0.0.1:${DAEMON_PORT}`, TOKEN);
+		await wire.open;
+		await sleep(300);
+
+		const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+		await page.goto(appUrl, { waitUntil: "networkidle" });
+		await sleep(2000);
+
+		// Start a fresh session in this workspace so assistant-todos.js extension loads.
+		await page.getByLabel("New session", { exact: false }).first().click();
+		await sleep(600);
+		await page.getByText("Start session", { exact: true }).first().click();
+		await sleep(2000);
+
+		// C1: open command palette (Ctrl+K) and switch to Personal Assistant layout.
+		await page.keyboard.press("Control+k");
+		await sleep(500);
+		await page.getByText("Switch layout: Personal Assistant", { exact: false }).first().click();
+		await sleep(2000);
+
+		const assistantRoot = await page.getByTestId("desktop-layout-assistant").isVisible().catch(() => false);
+		const todosFrameEl = page.locator('iframe[data-mod-id="assistant-todos"]');
+		const mediaFrameEl = page.locator('iframe[data-mod-id="media-preview"]');
+		const todosSandbox = await todosFrameEl.getAttribute("sandbox").catch(() => null);
+		const mediaSandbox = await mediaFrameEl.getAttribute("sandbox").catch(() => null);
+		const todosSrc = (await todosFrameEl.getAttribute("src").catch(() => "")) ?? "";
+		const mediaSrc = (await mediaFrameEl.getAttribute("src").catch(() => "")) ?? "";
+		check(
+			"C1 coding -> assistant layout switch mounts sandboxed iframes without daemon token",
+			assistantRoot &&
+				todosSandbox === "allow-scripts" &&
+				mediaSandbox === "allow-scripts" &&
+				!todosSrc.includes(TOKEN) &&
+				!mediaSrc.includes(TOKEN),
+			`assistant=${assistantRoot} sandbox=${todosSandbox}/${mediaSandbox}`,
+		);
+		await shot(page, "18-assistant-desktop");
+
+		// C2: external Todos Mod invokes Pi Extension Actions deterministically.
+		const todosFrame = page.frameLocator('iframe[data-mod-id="assistant-todos"]');
+		await todosFrame.getByText("Review weekly voice memo").waitFor({ timeout: 8000 });
+		await todosFrame.getByLabel("New todo").fill("Prepare sprint notes");
+		await todosFrame.locator("#add-btn").click();
+		await todosFrame.getByText("Prepare sprint notes").waitFor({ timeout: 8000 });
+		const persistedTodos = existsSync(join(workspacePath, ".pi", "assistant-todos.json"))
+			? readFileSync(join(workspacePath, ".pi", "assistant-todos.json"), "utf8")
+			: "";
+		check(
+			"C2 external Todos Mod invokes ext.action.invoke and persists to workspace",
+			persistedTodos.includes("Prepare sprint notes"),
+		);
+
+		// C3: cross-Mod shared state -> Media Preview short-lived HTTP Range 206 playback.
+		await todosFrame.getByRole("button", { name: "Preview" }).first().click();
+		const mediaFrame = page.frameLocator('iframe[data-mod-id="media-preview"]');
+		await mediaFrame.locator("audio").waitFor({ timeout: 8000 });
+		const audioSrc = (await mediaFrame.locator("audio").getAttribute("src")) ?? "";
+		const audioRange = await fetch(audioSrc, { headers: { Range: "bytes=0-3" } });
+		const audioHeader = await audioRange.text();
+		// Also preview cover.svg image for visual confirmation in screenshot.
+		await todosFrame.getByRole("button", { name: "Preview" }).nth(1).click();
+		await mediaFrame.locator("img").waitFor({ timeout: 8000 });
+		await sleep(600);
+		check(
+			"C3 cross-Mod shared state + HTTP Range 206 media preview (no daemon token in URL)",
+			audioRange.status === 206 && audioHeader === "RIFF" && !audioSrc.includes(TOKEN),
+			`status=${audioRange.status} header=${audioHeader}`,
+		);
+		await shot(page, "19-assistant-media");
+
+		// C4: project Mod override hot-reloads iframe on save.
+		const overrideDir = join(workspacePath, ".pi", "pie", "mods", "assistant-todos");
+		cpSync(join(ROOT, "packages", "daemon", "shipped-ui", "mods", "assistant-todos"), overrideDir, {
+			recursive: true,
+		});
+		// Ensure daemon watches project mods dir (first creation after list) and re-trigger update.
+		await wire.request("ui.mods.list", { workspaceId: workspacePath });
+		await sleep(300);
+		const htmlPath = join(overrideDir, "index.html");
+		writeFileSync(
+			htmlPath,
+			readFileSync(htmlPath, "utf8").replaceAll("Todos &amp; Schedule", "Todos Live Reloaded"),
+			"utf8",
+		);
+		let reloaded = false;
+		for (let i = 0; i < 20 && !reloaded; i++) {
+			reloaded = await todosFrame.getByText("Todos Live Reloaded").isVisible().catch(() => false);
+			if (!reloaded) await sleep(250);
+		}
+		check("C4 saving project Mod file hot-reloads iframe live", reloaded);
+
+		// C5: broken layout JSON emits *.error, shows host error banner, keeps assistant interactive.
+		const layoutsDir = join(workspacePath, ".pi", "pie", "layouts");
+		mkdirSync(layoutsDir, { recursive: true });
+		await wire.request("ui.layouts.list", { workspaceId: workspacePath });
+		await sleep(200);
+		writeFileSync(join(layoutsDir, "broken-walk.json"), "{ invalid json", "utf8");
+		// Trigger scan + wait for banner.
+		await wire.request("ui.layouts.list", { workspaceId: workspacePath });
+		await sleep(800);
+		// Reload via ui.changed or explicit sync by writing a second edit so watcher fires cleanly.
+		writeFileSync(join(layoutsDir, "broken-walk.json"), "{ still invalid", "utf8");
+		let bannerVisible = false;
+		for (let i = 0; i < 16 && !bannerVisible; i++) {
+			bannerVisible = await page.getByTestId("layout-error-banner").isVisible().catch(() => false);
+			if (!bannerVisible) await sleep(250);
+		}
+		const errorFileExists = existsSync(join(layoutsDir, "broken-walk.error"));
+		const stillOnAssistant = await page.getByTestId("desktop-layout-assistant").isVisible().catch(() => false);
+		check(
+			"C5 invalid layout JSON writes *.error, shows host error banner, and keeps active layout alive",
+			bannerVisible && errorFileExists && stillOnAssistant,
+			`banner=${bannerVisible} errorFile=${errorFileExists} alive=${stillOnAssistant}`,
+		);
+		await shot(page, "19b-assistant-error-banner");
+
+		// C6: Ctrl+Alt+Shift+Escape unconditionally recovers shipped coding layout.
+		await page.keyboard.press("Control+Alt+Shift+Escape");
+		await sleep(800);
+		const recoveredCoding = await page.getByTestId("desktop-layout-coding").isVisible().catch(() => false);
+		check("C6 Ctrl+Alt+Shift+Escape unconditionally restores shipped coding layout", recoveredCoding);
+
+		// C7: compact (<720px) stays on companion view even when workspace is bound to assistant.
+		await wire.request("ui.workspace.setLayout", {
+			workspaceId: workspacePath,
+			layoutId: "assistant",
+		});
+		const compactCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+		const compactPage = await compactCtx.newPage();
+		await compactPage.goto(appUrl, { waitUntil: "networkidle" });
+		await sleep(2500);
+		const hasDesktopAssistant = await compactPage.getByTestId("desktop-layout-assistant").count();
+		const hasIframe = await compactPage.locator("iframe").count();
+		const hasMobileSessionsBtn = await compactPage.getByLabel("sessions").first().isVisible().catch(() => false);
+		check(
+			"C7 compact (<720px) keeps companion view for workspace bound to assistant",
+			hasDesktopAssistant === 0 && hasIframe === 0 && hasMobileSessionsBtn,
+			`desktopAssistant=${hasDesktopAssistant} iframes=${hasIframe} sessionsBtn=${hasMobileSessionsBtn}`,
+		);
+		await shot(compactPage, "20-assistant-compact");
 
 		wire.ws.close();
 	} finally {

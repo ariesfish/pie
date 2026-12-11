@@ -1,0 +1,8 @@
+{
+  "id": "media-preview",
+  "name": "Media Preview",
+  "entry": "index.html",
+  "version": "0.1.0",
+  "permissions": ["media", "read_fs"],
+  "networkAllowlist": []
+}

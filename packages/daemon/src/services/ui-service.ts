@@ -24,6 +24,7 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	createCodingLayout,
 	UI_MOD_PERMISSIONS,
@@ -71,6 +72,7 @@ export interface ShippedModSpec {
 }
 
 interface WatchGroup {
+	watchedDirs: Set<string>;
 	watchers: FSWatcher[];
 	timer: ReturnType<typeof setTimeout> | null;
 	pendingKinds: Set<UiChangedKind>;
@@ -191,6 +193,46 @@ export class UiService {
 	constructor(private readonly opts: UiServiceOptions) {
 		const coding = createCodingLayout();
 		this.shippedLayouts.set(coding.id, coding);
+		this.loadShippedSamples();
+	}
+
+	private loadShippedSamples(): void {
+		const shippedRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "shipped-ui");
+		const layoutsDir = join(shippedRoot, "layouts");
+		if (existsSync(layoutsDir)) {
+			for (const file of readdirSync(layoutsDir).sort()) {
+				if (!file.endsWith(".json")) continue;
+				try {
+					const parsed = JSON.parse(readFileSync(join(layoutsDir, file), "utf8"));
+					const check = validateDesktopLayout({ ...parsed, readonly: true });
+					if (check.ok) {
+						this.shippedLayouts.set(check.layout.id, check.layout);
+					}
+				} catch {
+					// Ignore unreadable bundled sample layout.
+				}
+			}
+		}
+		const modsDir = join(shippedRoot, "mods");
+		if (existsSync(modsDir)) {
+			for (const entry of readdirSync(modsDir).sort()) {
+				const modDir = join(modsDir, entry);
+				const manifestPath = join(modDir, "mod.json");
+				if (!existsSync(manifestPath)) continue;
+				try {
+					const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
+					const check = validateModManifest(parsed, entry);
+					if (check.ok) {
+						this.shippedMods.set(check.manifest.id, {
+							manifest: check.manifest,
+							sourceDir: modDir,
+						});
+					}
+				} catch {
+					// Ignore unreadable bundled sample mod.
+				}
+			}
+		}
 	}
 
 	/** Register additional read-only shipped layouts (e.g. sample `assistant` in T-006). */
@@ -801,13 +843,16 @@ export class UiService {
 
 	ensureWatch(workspaceDir?: string): void {
 		const key = workspaceDir ? resolve(workspaceDir) : "__global__";
-		if (this.watchGroups.has(key)) return;
-
-		const group: WatchGroup = {
-			watchers: [],
-			timer: null,
-			pendingKinds: new Set(),
-		};
+		let group = this.watchGroups.get(key);
+		if (!group) {
+			group = {
+				watchedDirs: new Set(),
+				watchers: [],
+				timer: null,
+				pendingKinds: new Set(),
+			};
+			this.watchGroups.set(key, group);
+		}
 
 		const dirsToWatch: Array<{ dir: string; defaultKind: UiChangedKind }> = [];
 		const globalDir = this.globalPieDir();
@@ -824,25 +869,26 @@ export class UiService {
 		}
 
 		for (const item of dirsToWatch) {
+			if (group.watchedDirs.has(item.dir)) continue;
+			const activeGroup = group;
 			const watcher = this.watchDir(item.dir, (filename) => {
 				if (filename) {
 					const base = basename(filename);
 					if (base.endsWith(".error") || base.includes(".tmp-")) return;
 				}
-				group.pendingKinds.add(item.defaultKind);
-				if (group.timer) clearTimeout(group.timer);
-				group.timer = setTimeout(() => {
-					group.timer = null;
-					const kinds = [...group.pendingKinds];
-					group.pendingKinds.clear();
+				activeGroup.pendingKinds.add(item.defaultKind);
+				if (activeGroup.timer) clearTimeout(activeGroup.timer);
+				activeGroup.timer = setTimeout(() => {
+					activeGroup.timer = null;
+					const kinds = [...activeGroup.pendingKinds];
+					activeGroup.pendingKinds.clear();
 					void this.flushWatch(workspaceDir, kinds);
 				}, WATCH_DEBOUNCE_MS);
 			});
-			if (watcher) group.watchers.push(watcher);
-		}
-
-		if (group.watchers.length > 0) {
-			this.watchGroups.set(key, group);
+			if (watcher) {
+				activeGroup.watchedDirs.add(item.dir);
+				activeGroup.watchers.push(watcher);
+			}
 		}
 	}
 

@@ -10,7 +10,13 @@
 import type { EntryId, RequestId, SessionId, WorkspaceId } from "./ids.js";
 import type { DesktopLayoutDocument } from "./layout.js";
 import type { SessionSnapshot } from "./tree.js";
-import type { UiDiagnosticError, UiLayoutSummary, UiModSummary } from "./ui.js";
+import type {
+	UiDiagnosticError,
+	UiLayoutSummary,
+	UiMediaTicketResult,
+	UiModSummary,
+	UiModTicketResult,
+} from "./ui.js";
 import type { ContextUsage, FileVersionInfo, FsEntryInfo, FsReadResult, FsWriteResult, GitDiffFile, GitStatusResult, ModelCatalogItem, ModelRef, PackageInfo, ScopedModel, SessionEntry, SkillInfo, ThinkingLevel } from "./values.js";
 
 /** User-editable Pi config files; auth.json is intentionally excluded. */
@@ -528,6 +534,16 @@ export interface CommandMap {
 	"ui.shared.set": {
 		args: { workspaceId?: WorkspaceId; key: string; value: unknown };
 		result: { values: Record<string, unknown> };
+	};
+	/** Issue a short-lived single-path ticket for streaming a workspace media file over HTTP Range. */
+	"ui.media.ticket": {
+		args: { workspaceId: WorkspaceId; path: string; ttlMs?: number };
+		result: UiMediaTicketResult;
+	};
+	/** Issue a short-lived ticket for serving a resolved Mod's static assets with dynamic CSP. */
+	"ui.mod.ticket": {
+		args: { workspaceId?: WorkspaceId; modId: string; ttlMs?: number };
+		result: UiModTicketResult;
 	};
 }
 

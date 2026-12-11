@@ -200,10 +200,15 @@ describe("UiService — four-tier resolution, clone protection, fallback, and wa
 		const events: UiChangedData[] = [];
 		service.setBroadcaster((ev) => events.push(ev));
 		service.ensureWatch(workspaceDir);
+		// Let macOS FSEvents finish subscribing before writing the file.
+		await new Promise((resolve) => setTimeout(resolve, 60));
 
 		writeJson(join(layoutsDir, "live.json"), makeLayout("live", "Live Layout"));
 
-		await new Promise((resolve) => setTimeout(resolve, 450));
+		const deadline = Date.now() + 2500;
+		while (!events.some((e) => e.kinds.includes("layouts")) && Date.now() < deadline) {
+			await new Promise((resolve) => setTimeout(resolve, 40));
+		}
 		expect(events.some((e) => e.kinds.includes("layouts"))).toBe(true);
 	});
 });

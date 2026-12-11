@@ -404,6 +404,32 @@ try {
 	if (uiEvents.length === 0) throw new Error("expected at least one ui.changed event");
 	ok("ui.shared + ui.changed", `${uiEvents.length} ui.changed event(s)`);
 
+	// --- Local HTTP Range media + short-lived tickets (feature-composable-ui/T-003) ---
+	writeFileSync(join(workspace, "sample.mp4"), Buffer.from("0123456789abcdefghij"), "utf8");
+	const mediaTicket = await request("ui.media.ticket", {
+		workspaceId: workspace,
+		path: "sample.mp4",
+	});
+	if (!mediaTicket.urlPath || String(mediaTicket.urlPath).includes(TOKEN)) {
+		throw new Error("media ticket missing or leaked daemon token");
+	}
+	const rangeRes = await fetch(`http://127.0.0.1:${PORT}${mediaTicket.urlPath}`, {
+		headers: { Range: "bytes=2-7" },
+	});
+	const rangeBody = await rangeRes.text();
+	if (rangeRes.status !== 206 || rangeBody !== "234567") {
+		throw new Error(`expected 206 range body 234567, got ${rangeRes.status} ${rangeBody}`);
+	}
+	const traversalRejected = await request("ui.media.ticket", {
+		workspaceId: workspace,
+		path: "../agent-home/auth.json",
+	}).then(
+		() => false,
+		() => true,
+	);
+	if (!traversalRejected) throw new Error("expected media ticket traversal rejection");
+	ok("ui.media.ticket + HTTP Range 206 + traversal guard", `bytes 2-7="${rangeBody}"`);
+
 	ws.close();
 	await server.stop();
 	rmSync(dir, { recursive: true, force: true });

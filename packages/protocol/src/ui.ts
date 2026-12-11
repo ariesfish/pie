@@ -57,3 +57,23 @@ export interface UiDiagnosticError {
 }
 
 export type UiChangedKind = "layouts" | "mods" | "shared" | "binding";
+
+export interface UiMediaTicketResult {
+	ticket: string;
+	/** Relative HTTP path on the daemon (e.g. `/pie-media/<ticket>`). */
+	urlPath: string;
+	expiresAt: string;
+	mimeType: string;
+	size: number;
+}
+
+export interface UiModTicketResult {
+	ticket: string;
+	modId: string;
+	/** Relative HTTP path to the Mod entry document (e.g. `/pie-mod/<ticket>/index.html`). */
+	entryUrlPath: string;
+	/** Base HTTP path for sibling Mod assets. */
+	basePath: string;
+	expiresAt: string;
+	csp: string;
+}

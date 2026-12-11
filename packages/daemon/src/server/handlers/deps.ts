@@ -6,6 +6,7 @@ import type { GitService } from "../../services/git-service.js";
 import type { PackageService } from "../../services/package-service.js";
 import type { ConfigService } from "../../services/config-service.js";
 import type { UiService } from "../../services/ui-service.js";
+import type { UiHttpService } from "../../services/ui-http-service.js";
 import type { PermissionMode } from "../../pi/permissions.js";
 
 /** One session-scoped wire event (the server adds no envelope here). */
@@ -25,6 +26,8 @@ export interface HandlerDeps {
 	packageService: PackageService;
 	configService: ConfigService;
 	uiService: UiService;
+	uiHttpService: UiHttpService;
+	daemonOrigin: () => string;
 	piVersion: string;
 	piAgentDir: string;
 	permissionMode?: PermissionMode;

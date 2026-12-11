@@ -17,9 +17,9 @@ Feature namespace: `feature-composable-ui/T-001` … `T-007`.
 - [x] Desktop layout switching, per-workspace default binding, and `npm run smoke` green
 
 ## T-003 (ready-for-agent)
-- [ ] `ui.media.ticket` short-lived single-path ticket issuance (no long-lived daemon token in iframe)
-- [ ] Daemon local HTTP endpoints for Mod assets (dynamic CSP) and workspace media (`206 Partial Content` Range)
-- [ ] Security tests: invalid/expired ticket, `../`, and symlink escape rejected; `npm run smoke` green
+- [x] `ui.media.ticket` short-lived single-path ticket issuance (no long-lived daemon token in iframe)
+- [x] Daemon local HTTP endpoints for Mod assets (dynamic CSP) and workspace media (`206 Partial Content` Range)
+- [x] Security tests: invalid/expired ticket, `../`, and symlink escape rejected; `npm run smoke` green
 
 ## T-004 (ready-for-agent)
 - [ ] Strictly sandboxed `ModFrame` iframe host + versioned `pie` Bridge (state, `run`, scoped fs, media ticket, shared state)

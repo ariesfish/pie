@@ -25,6 +25,7 @@ import { GitService } from "../services/git-service.js";
 import { PackageService } from "../services/package-service.js";
 import { ConfigService } from "../services/config-service.js";
 import { UiService } from "../services/ui-service.js";
+import { UiHttpService } from "../services/ui-http-service.js";
 import { HostSession, HostSessionError } from "../core/host-session.js";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { mapModelCatalog } from "../pi/adapter.js";
@@ -66,6 +67,8 @@ export class DaemonServer {
 	readonly gitService = new GitService();
 	readonly packageService = new PackageService();
 	readonly uiService: UiService;
+	readonly uiHttpService: UiHttpService;
+	private boundPort: number;
 	private connections = new Map<string, ClientConnection>();
 	private wss?: WebSocketServer;
 	private startedAt = Date.now();
@@ -109,6 +112,8 @@ export class DaemonServer {
 			}
 		});
 		const resolvedAgentDir = opts.agentDir ?? opts.piAgentDir;
+		this.boundPort = opts.listenPort;
+		this.uiHttpService = new UiHttpService(resolvedAgentDir);
 		this.uiService = new UiService({
 			agentDir: resolvedAgentDir,
 			listPackageDirs: async (workspaceDir) => {
@@ -130,6 +135,9 @@ export class DaemonServer {
 	/** Start HTTP+WS. Resolves when listening. */
 	async start(): Promise<{ host: string; port: number }> {
 		const http = createServer((req, res) => {
+			if (this.uiHttpService.handleHttpRequest(req, res)) {
+				return;
+			}
 			if (this.opts.servePage && req.url && isPageRequest(req.url)) {
 				try {
 					const html = readFileSync(join(this.publicDir(), "index.html"), "utf8");
@@ -155,6 +163,7 @@ export class DaemonServer {
 				http.removeListener("error", reject);
 				const address = http.address();
 				const port = typeof address === "object" && address ? address.port : this.opts.listenPort;
+				this.boundPort = port;
 				resolve({ host: this.opts.listenHost, port });
 			});
 		});
@@ -163,6 +172,7 @@ export class DaemonServer {
 	async stop(): Promise<void> {
 		this.fsService.closeAll();
 		this.uiService.closeAll();
+		this.uiHttpService.clear();
 		for (const conn of this.connections.values()) conn.close();
 		this.connections.clear();
 		for (const host of this.registry.open) host.dispose();
@@ -313,6 +323,14 @@ export class DaemonServer {
 			packageService: this.packageService,
 			configService: new ConfigService(this.opts.agentDir ?? this.opts.piAgentDir),
 			uiService: this.uiService,
+			uiHttpService: this.uiHttpService,
+			daemonOrigin: () => {
+				const host =
+					this.opts.listenHost === "0.0.0.0" || this.opts.listenHost === "::"
+						? "127.0.0.1"
+						: this.opts.listenHost;
+				return `http://${host}:${this.boundPort}`;
+			},
 			piVersion: this.opts.piVersion,
 			piAgentDir: this.opts.piAgentDir,
 			permissionMode: this.opts.permissionMode,

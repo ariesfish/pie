@@ -34,8 +34,10 @@ Closed 2026-12-11: added additive `ui.*` commands and `ui.changed` event (`@pie/
 - **Blocked by**: T-002
 - **What to build**: Add `ui.media.ticket` to the wire protocol so the host issues short-lived, single-path media tickets for a workspace file without ever exposing the long-lived daemon token to an iframe URL or DOM. Expose authenticated local HTTP endpoints on the daemon for serving Mod static assets (resolved through the same four-tier UI service, with dynamic CSP headers built from `mod.json` network allowlists) and workspace media streams (enforcing ticket validation, expiry, workspace root boundary, `../` and symlink escape rejection, and `206 Partial Content` HTTP Range streaming for audio/video/large files). Keep `auth.json` and paths outside the workspace unreachable.
 - **Acceptance criteria**:
-  - [ ] [check: `npm run check`] — daemon HTTP tests verify missing/invalid/expired tickets return 401/403, `../` and symlink escapes are rejected, valid media returns `206 Partial Content` with exact byte ranges, and Mod asset responses emit strict default CSP unless allowlisted in `mod.json`
-  - [ ] [check: `npm run smoke`] — smoke appends media ticket + HTTP Range + traversal-rejection assertions and passes all green
+  - [x] [check: `npm run check`] — daemon HTTP tests verify missing/invalid/expired tickets return 401/403, `../` and symlink escapes are rejected, valid media returns `206 Partial Content` with exact byte ranges, and Mod asset responses emit strict default CSP unless allowlisted in `mod.json`
+  - [x] [check: `npm run smoke`] — smoke appends media ticket + HTTP Range + traversal-rejection assertions and passes all green
+
+Closed 2026-12-11: added `ui.media.ticket` and `ui.mod.ticket` wire commands (`@pie/protocol`), local HTTP `UiHttpService` serving Range-capable workspace media (`206 Partial Content`) and dynamic-CSP Mod static assets with realpath traversal/symlink/auth.json guards (`@pie/daemon`), client ticket URL helper (`@pie/app`), and extended `pie-smoke` (`npm run check` 103/103, `npm run smoke` ALL GREEN).
 
 ## [T-004] Sandboxed `iframe` Mod runtime, `pie` Bridge, theme CSS variables, and fault isolation
 

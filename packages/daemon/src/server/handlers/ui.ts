@@ -56,4 +56,24 @@ export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): vo
 		const key = requiredString(args, "key");
 		return deps.uiService.setShared(workspaceId, key, args["value"]);
 	});
+
+	router.register("ui.media.ticket", async (args) => {
+		const workspaceId = requiredString(args, "workspaceId");
+		const path = requiredString(args, "path");
+		const rawTtl = args["ttlMs"];
+		const ttlMs = typeof rawTtl === "number" && Number.isFinite(rawTtl) ? rawTtl : undefined;
+		return deps.uiHttpService.issueMediaTicket(workspaceId, path, ttlMs);
+	});
+
+	router.register("ui.mod.ticket", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const modId = requiredString(args, "modId");
+		const rawTtl = args["ttlMs"];
+		const ttlMs = typeof rawTtl === "number" && Number.isFinite(rawTtl) ? rawTtl : undefined;
+		const mod = await deps.uiService.getMod(workspaceId, modId);
+		if (!mod) {
+			throw new UiServiceError("not_found", `Mod "${modId}" not found`);
+		}
+		return deps.uiHttpService.issueModTicket(mod, deps.daemonOrigin(), ttlMs);
+	});
 }

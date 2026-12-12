@@ -16,7 +16,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
 	newId,
 	type ConfigApplySessionResult,
@@ -206,7 +206,11 @@ export class HostSession {
 		const agentDir = opts.agentDir ?? getDefaultAgentDir();
 		const agentSessionsDir = opts.sessionDir ?? join(agentDir, "sessions");
 		if (opts.mode === "open" && opts.sessionPath) {
-			sessionManager = SessionManager.open(opts.sessionPath, opts.sessionDir, opts.cwd);
+			sessionManager = SessionManager.open(
+				opts.sessionPath,
+				opts.sessionDir ?? dirname(opts.sessionPath),
+				opts.cwd,
+			);
 			cwd = opts.cwd ?? sessionManager.getCwd() ?? process.cwd();
 		} else if (opts.mode === "continue") {
 			cwd = cwd ?? process.cwd();
@@ -244,7 +248,10 @@ export class HostSession {
 			cwd,
 			agentDir,
 			settingsManager,
-			extensionFactories: gate.enabled ? [createPermissionExtension(gate)] : [],
+			// Always install the hidden inline permission interceptor so live
+			// `daemon.security.set` transitions take effect immediately on
+			// already-open sessions (fast-path no-op when gate.mode === "off").
+			extensionFactories: [createPermissionExtension(gate)],
 		});
 		await resourceLoader.reload();
 
@@ -703,6 +710,12 @@ export class HostSession {
 	extensionsOverview(): Array<{ name: string; builtin: boolean; path: string }> {
 		const out: Array<{ name: string; builtin: boolean; path: string }> = [];
 		for (const ext of this.session.resourceLoader.getExtensions().extensions) {
+			if (
+				(ext as { hidden?: boolean }).hidden ||
+				ext.path === "<inline:pie-permission-gate>"
+			) {
+				continue;
+			}
 			out.push({
 				name: ext.sourceInfo.path,
 				builtin: ext.sourceInfo.path.startsWith("builtin:"),

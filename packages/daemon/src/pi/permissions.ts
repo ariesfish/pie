@@ -45,6 +45,7 @@ interface PendingPermission {
 export class PermissionGate {
 	private pending = new Map<string, PendingPermission>();
 	private sessionAllowed = new Set<string>();
+	private currentMode: PermissionMode;
 
 	constructor(
 		private readonly opts: {
@@ -56,14 +57,23 @@ export class PermissionGate {
 			/** Verdict broadcast (session.permission.settled): user / timeout / dispose. */
 			publishSettled: (settled: WirePermissionSettled) => void;
 		},
-	) {}
+	) {
+		this.currentMode = opts.mode;
+	}
 
 	get mode(): PermissionMode {
-		return this.opts.mode;
+		return this.currentMode;
 	}
 
 	get enabled(): boolean {
-		return this.opts.mode !== "off";
+		return this.currentMode !== "off";
+	}
+
+	/** Live policy update (feature-pi-native-governance/T-002). */
+	setMode(mode: PermissionMode): void {
+		if (this.currentMode === mode) return;
+		this.currentMode = mode;
+		this.sessionAllowed.clear();
 	}
 
 	/** Annotation-based approval formula (docs extensions.md). */
@@ -77,9 +87,9 @@ export class PermissionGate {
 	 * Extension hook: return undefined to allow (no result), or a block result.
 	 */
 	async intercept(toolName: string, input: Record<string, unknown>, annotations?: ToolAnnotations): Promise<{ block: true; reason: string } | undefined> {
-		if (this.opts.mode === "off") return undefined;
+		if (this.currentMode === "off") return undefined;
 		if (this.sessionAllowed.has(toolName)) return undefined;
-		if (this.opts.mode === "annotations" && !PermissionGate.needsApproval(annotations)) return undefined;
+		if (this.currentMode === "annotations" && !PermissionGate.needsApproval(annotations)) return undefined;
 
 		const decision = await this.requestApproval(toolName, input, annotations);
 		if (decision === "deny") {
@@ -113,7 +123,7 @@ export class PermissionGate {
 				toolName,
 				argsPreview: clonePreview(input),
 				annotations,
-				reason: this.opts.mode === "ask" ? "policy=ask" : "policy=annotations",
+				reason: this.currentMode === "ask" ? "policy=ask" : "policy=annotations",
 				timeoutMs: this.opts.timeoutMs ?? PERMISSION_TIMEOUT_MS,
 			});
 		});
@@ -171,12 +181,20 @@ function truncate(value: unknown): unknown {
  * point (`tool_call`) — same mechanism the TUI permission flows rely on.
  */
 export function createPermissionExtension(gate: PermissionGate): InlineExtension {
-	return (pi: ExtensionAPI): void => {
-		pi.on("tool_call", async (event) => {
-			const toolName = event.toolName;
-			const info = pi.getAllTools().find((t) => t.name === toolName);
-			const result = await gate.intercept(toolName, (event as { input?: Record<string, unknown> }).input ?? {}, info?.annotations);
-			return result; // undefined -> allow; {block, reason} -> deny
-		});
+	return {
+		name: "pie-permission-gate",
+		hidden: true,
+		factory: (pi: ExtensionAPI): void => {
+			pi.on("tool_call", async (event) => {
+				const toolName = event.toolName;
+				const info = pi.getAllTools().find((t) => t.name === toolName);
+				const result = await gate.intercept(
+					toolName,
+					(event as { input?: Record<string, unknown> }).input ?? {},
+					info?.annotations,
+				);
+				return result; // undefined -> allow; {block, reason} -> deny
+			});
+		},
 	};
 }

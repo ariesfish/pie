@@ -23,11 +23,11 @@ export function requireWriter(host: HostSession, conn: ClientConnection): HostSe
 }
 
 export function permissionOptions(deps: HandlerDeps): {
-	permissionMode?: HandlerDeps["permissionMode"];
+	permissionMode: ReturnType<HandlerDeps["getPermissionMode"]>;
 	permissionTimeoutMs?: number;
 } {
 	return {
-		permissionMode: deps.permissionMode,
+		permissionMode: deps.getPermissionMode(),
 		permissionTimeoutMs: deps.permissionTimeoutMs,
 	};
 }

@@ -105,3 +105,25 @@ export interface ExtActionInvokeResult {
 	details?: unknown;
 	durationMs: number;
 }
+
+export type PermissionPolicyMode = "off" | "annotations" | "ask";
+
+export interface TrustedWorkspaceEntry {
+	path: string;
+	exists: boolean;
+	reasons: ProjectTrustReason[];
+}
+
+export interface DaemonSecurityStatus {
+	permissionMode: PermissionPolicyMode;
+	persistedMode: PermissionPolicyMode;
+	cliOverride: boolean;
+	trustAllWorkspaces: boolean;
+	currentWorkspace?: {
+		path: string;
+		trusted: boolean;
+		requiresPrompt: boolean;
+		reasons: ProjectTrustReason[];
+	};
+	trustedWorkspaces: TrustedWorkspaceEntry[];
+}

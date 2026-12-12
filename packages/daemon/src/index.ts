@@ -37,7 +37,7 @@ const server = new DaemonServer({
 	servePage: config.servePage,
 	piVersion: PI_VERSION,
 	piAgentDir: agentDir,
-	permissionMode: config.permissionMode,
+	permissionMode: config.permissionModeExplicit ? config.permissionMode : undefined,
 	permissionTimeoutMs: config.permissionTimeoutMs,
 	trustAllWorkspaces: config.trustAllWorkspaces,
 });
@@ -52,8 +52,8 @@ if (config.servePage) {
 	console.log(`  Open      http://${displayHost}:${port}/?token=${token}`);
 }
 console.log(`  Token     ${token}`);
-if (config.permissionMode !== "off") {
-	console.log(`  Permission ${config.permissionMode} (timeout ${config.permissionTimeoutMs ?? 600000}ms, timeout=deny)`);
+if (server.securityPolicy.permissionMode !== "off") {
+	console.log(`  Permission ${server.securityPolicy.permissionMode} (timeout ${config.permissionTimeoutMs ?? 600000}ms, timeout=deny)`);
 }
 
 process.on("SIGINT", async () => {

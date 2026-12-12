@@ -2,7 +2,7 @@
 // draft state (input value) is separated from submission flow (delivery
 // decision + send), and streaming forces an explicit steer/followUp choice
 // instead of guessing. Rendering is Pie-specific and unistyles-themed.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { Brain, ChevronDown, Cpu } from "lucide-react-native";
 import type { ModelCatalogItem, ThinkingLevel } from "@pie/protocol";
@@ -13,35 +13,102 @@ import { ArrowBigUp, CornerDownLeft, Layers, X, Zap } from "lucide-react-native"
 import {
 	AttachStrip,
 	AttachButton,
+	MAX_COMPOSER_IMAGE_MB,
+	MAX_COMPOSER_IMAGES,
+	readImageFiles,
 	type ComposerAttachment,
+	type ReadImageFilesResult,
 } from "./composer/attach";
+import {
+	applyFileMention,
+	detectFileMention,
+	filterWorkspaceFiles,
+	type ActiveFileMention,
+} from "./composer/file-mention-model";
+import { FileMentionPopover } from "./composer/file-mention";
 
+import { useOptionalToast } from "@/contexts/toast-api-context";
 import {
 	useConnectionStore,
 	type SendDisposition,
 } from "@/stores/connection-store";
+import { useWorkspaceStore } from "@/stores/workspace-store";
 import { Button } from "@/components/ui/button";
+import { WidgetView } from "@/components/widgets/widget-view";
+import { splitWidgetsByPlacement } from "@/components/widgets/widget-model";
 import type { TextInputInstance } from "react-native";
 
 type Delivery = "auto" | "steer" | "followUp";
 
+const IGNORED_MENTION_DIRS = new Set([".git", "node_modules", "dist", "build", ".next", ".turbo"]);
+const MAX_MENTION_INDEX_FILES = 300;
+const MAX_MENTION_INDEX_DEPTH = 4;
+
+async function indexWorkspaceFiles(
+	request: NonNullable<ReturnType<typeof useConnectionStore.getState>["conn"]>["request"],
+	workspaceId: string,
+): Promise<string[]> {
+	const files: string[] = [];
+	const queue: Array<{ path: string; depth: number }> = [{ path: "", depth: 0 }];
+	while (queue.length > 0 && files.length < MAX_MENTION_INDEX_FILES) {
+		const next = queue.shift()!;
+		let entries: Array<{ name: string; path: string; kind: "file" | "dir" | "symlink" }>;
+		try {
+			const res = await request("fs.list", {
+				workspaceId,
+				...(next.path ? { path: next.path } : {}),
+			});
+			entries = res.entries;
+		} catch {
+			continue;
+		}
+		for (const entry of entries) {
+			if (entry.kind === "dir") {
+				if (next.depth < MAX_MENTION_INDEX_DEPTH && !IGNORED_MENTION_DIRS.has(entry.name)) {
+					queue.push({ path: entry.path, depth: next.depth + 1 });
+				}
+			} else if (entry.kind === "file") {
+				files.push(entry.path);
+				if (files.length >= MAX_MENTION_INDEX_FILES) break;
+			}
+		}
+	}
+	return files.sort();
+}
+
 export function Composer() {
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
+	const toast = useOptionalToast();
+	const conn = useConnectionStore((s) => s.conn);
 	const streaming = useConnectionStore((s) => s.streaming);
 	const sessionId = useConnectionStore((s) => s.sessionId);
+	const workspaceId = useWorkspaceStore((s) => s.workspaceId);
 	const sendPrompt = useConnectionStore((s) => s.sendPrompt);
 	const abortRun = useConnectionStore((s) => s.abortRun);
 	const clearError = useConnectionStore((s) => s.clearError);
 	const pendingEditorText = useConnectionStore((s) => s.pendingEditorText);
 	const clearPendingEditorText = useConnectionStore((s) => s.clearPendingEditorText);
+	const widgets = useConnectionStore((s) => s.widgets);
+	const belowWidgets = useMemo(
+		() =>
+			splitWidgetsByPlacement(
+				Object.values(widgets).filter((w) => w.sessionId === sessionId),
+			).belowEditor,
+		[widgets, sessionId],
+	);
 
 	const inputRef = useRef<TextInputInstance | null>(null);
 	const submitRef = useRef<((delivery: Delivery) => void) | null>(null);
 	const [draft, setDraft] = useState("");
-	const [images, setImages] = useState<
-		{ data: string; mimeType: string; preview: string }[]
-	>([]);
+	const [cursorPos, setCursorPos] = useState(0);
+	const [images, setImages] = useState<ComposerAttachment[]>([]);
+	const [dragOver, setDragOver] = useState(false);
+	const [mentionDismissedAt, setMentionDismissedAt] = useState<number | null>(null);
+	const [mentionIndex, setMentionIndex] = useState(0);
+	const [indexedWorkspace, setIndexedWorkspace] = useState<string | null>(null);
+	const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
+	const [filesLoading, setFilesLoading] = useState(false);
 	const [queuedTip, setQueuedTip] = useState(false);
 	const [height] = useState(72);
 	const [modelMenu, setModelMenu] = useState(false);
@@ -51,6 +118,126 @@ export function Composer() {
 	const pendingThinking = useConnectionStore((s) => s.pendingThinking);
 	const setPendingModel = useConnectionStore((s) => s.setPendingModel);
 	const setPendingThinking = useConnectionStore((s) => s.setPendingThinking);
+
+	const imagesCountRef = useRef(0);
+	imagesCountRef.current = images.length;
+
+	const rawMention = useMemo(() => detectFileMention(draft, cursorPos), [draft, cursorPos]);
+	const activeMention: ActiveFileMention | null =
+		rawMention && rawMention.start !== mentionDismissedAt ? rawMention : null;
+	const mentionSuggestions = useMemo(
+		() => (activeMention ? filterWorkspaceFiles(workspaceFiles, activeMention.query, 8) : []),
+		[activeMention, workspaceFiles],
+	);
+
+	const handleAttachResult = useCallback(
+		(result: ReadImageFilesResult) => {
+			if (result.attachments.length > 0) {
+				setImages((prev) => [...prev, ...result.attachments].slice(0, MAX_COMPOSER_IMAGES));
+			}
+			if (!toast) return;
+			if (result.oversizedCount > 0) {
+				toast.show(
+					t("chat.attachOversized", {
+						count: result.oversizedCount,
+						maxMb: MAX_COMPOSER_IMAGE_MB,
+					}),
+					{
+						variant: "warning",
+						durationMs: 3200,
+						testID: "composer-attach-toast",
+					},
+				);
+			} else if (result.overLimitCount > 0) {
+				toast.show(t("chat.attachOverLimit", { max: MAX_COMPOSER_IMAGES }), {
+					variant: "warning",
+					durationMs: 3200,
+					testID: "composer-attach-toast",
+				});
+			} else if (result.nonImageCount > 0 && result.attachments.length === 0) {
+				toast.show(t("chat.attachNonImage"), {
+					variant: "info",
+					durationMs: 3200,
+					testID: "composer-attach-toast",
+				});
+			}
+		},
+		[t, toast],
+	);
+
+	const handleIncomingFiles = useCallback(
+		async (files: readonly File[]) => {
+			if (files.length === 0) return;
+			const result = await readImageFiles(files, imagesCountRef.current);
+			handleAttachResult(result);
+		},
+		[handleAttachResult],
+	);
+
+	const selectFileMention = useCallback(
+		(filePath: string) => {
+			if (!activeMention) return;
+			const { nextText, nextCursor } = applyFileMention(draft, activeMention, filePath);
+			setDraft(nextText);
+			setCursorPos(nextCursor);
+			setMentionDismissedAt(null);
+			setMentionIndex(0);
+			if (typeof document !== "undefined") {
+				const node = document.getElementById("pie-composer-input") as HTMLTextAreaElement | null;
+				if (node) {
+					requestAnimationFrame(() => {
+						node.focus();
+						try {
+							node.setSelectionRange(nextCursor, nextCursor);
+						} catch {
+							// Ignore selection range errors on detached inputs.
+						}
+					});
+				}
+			}
+		},
+		[activeMention, draft],
+	);
+
+	// Reset cached file index when switching workspaces.
+	useEffect(() => {
+		if (workspaceId !== indexedWorkspace) {
+			setWorkspaceFiles([]);
+			setIndexedWorkspace(null);
+		}
+	}, [workspaceId, indexedWorkspace]);
+
+	// Lazily index workspace files the first time `@` mention activates.
+	useEffect(() => {
+		if (!activeMention || !conn || !workspaceId) return;
+		if (indexedWorkspace === workspaceId) return;
+		let cancelled = false;
+		setFilesLoading(true);
+		void indexWorkspaceFiles(conn.request.bind(conn), workspaceId)
+			.then((files) => {
+				if (cancelled) return;
+				setWorkspaceFiles(files);
+				setIndexedWorkspace(workspaceId);
+			})
+			.finally(() => {
+				if (!cancelled) setFilesLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [activeMention, conn, workspaceId, indexedWorkspace]);
+
+	// Keep highlight index bounded as query narrows.
+	useEffect(() => {
+		setMentionIndex(0);
+	}, [activeMention?.query, activeMention?.start]);
+
+	// Clear dismissed marker once user leaves that `@` token.
+	useEffect(() => {
+		if (mentionDismissedAt !== null && (!rawMention || rawMention.start !== mentionDismissedAt)) {
+			setMentionDismissedAt(null);
+		}
+	}, [mentionDismissedAt, rawMention]);
 
 	// Composer height: fixed comfortable minimum; the multiline TextInput
 	// grows with content (grip-drag resizing moves to W5 as an invisible
@@ -65,32 +252,149 @@ export function Composer() {
 	useEffect(() => {
 		if (!pendingEditorText) return;
 		setDraft(pendingEditorText.text);
+		setCursorPos(pendingEditorText.text.length);
 		clearPendingEditorText();
 	}, [pendingEditorText, clearPendingEditorText]);
 
+	const mentionStateRef = useRef<{
+		active: ActiveFileMention | null;
+		items: string[];
+		index: number;
+		select: (filePath: string) => void;
+	}>({
+		active: null,
+		items: [],
+		index: 0,
+		select: () => {},
+	});
+	mentionStateRef.current = {
+		active: activeMention,
+		items: mentionSuggestions,
+		index: mentionIndex,
+		select: selectFileMention,
+	};
+
+	const incomingFilesRef = useRef(handleIncomingFiles);
+	incomingFilesRef.current = handleIncomingFiles;
+
 	// RN-web's multiline TextInput makes Enter a newline and never fires
-	// onSubmitEditing (onKeyPress is equally unreliable there) — the
-	// dogfood first flight caught a composer that could not send at all on
-	// web. Park the latest submit behind a ref and listen on the real DOM
-	// node; Shift+Enter keeps the newline, IME composition is respected.
+	// onSubmitEditing (onKeyPress is equally unreliable there). Listen on the
+	// real DOM node for keyboard navigation (`@` mention + Enter send) and
+	// clipboard image paste.
 	submitRef.current = (delivery: Delivery) => {
 		void submit(delivery);
 	};
 	useEffect(() => {
 		if (typeof document === "undefined") return;
-		// Prefer the dedicated composer textarea id so modal editors (e.g.
-		// ExtDialogModal) never have their Enter key hijacked by Composer.
 		const node =
 			document.getElementById("pie-composer-input") ?? document.querySelector("textarea");
 		if (!node) return;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+			if (event.isComposing) return;
+			const mention = mentionStateRef.current;
+			if (mention.active) {
+				if (event.key === "Escape") {
+					event.preventDefault();
+					setMentionDismissedAt(mention.active.start);
+					return;
+				}
+				if (mention.items.length > 0) {
+					if (event.key === "ArrowDown") {
+						event.preventDefault();
+						setMentionIndex((i) => (i + 1) % mention.items.length);
+						return;
+					}
+					if (event.key === "ArrowUp") {
+						event.preventDefault();
+						setMentionIndex((i) => (i - 1 + mention.items.length) % mention.items.length);
+						return;
+					}
+					if (event.key === "Enter" || event.key === "Tab") {
+						event.preventDefault();
+						const chosen = mention.items[mention.index] ?? mention.items[0];
+						if (chosen) mention.select(chosen);
+						return;
+					}
+				}
+			}
+			if (event.key !== "Enter" || event.shiftKey) return;
 			event.preventDefault();
 			submitRef.current?.(streaming ? "followUp" : "auto");
 		};
+		const onPaste = (event: ClipboardEvent) => {
+			const dt = event.clipboardData;
+			if (!dt) return;
+			const pastedFiles: File[] = [];
+			if (dt.files && dt.files.length > 0) {
+				for (const f of Array.from(dt.files)) {
+					if (f.type.startsWith("image/")) pastedFiles.push(f);
+				}
+			} else if (dt.items && dt.items.length > 0) {
+				for (const item of Array.from(dt.items)) {
+					if (item.kind === "file" && item.type.startsWith("image/")) {
+						const f = item.getAsFile();
+						if (f) pastedFiles.push(f);
+					}
+				}
+			}
+			if (pastedFiles.length > 0) {
+				event.preventDefault();
+				void incomingFilesRef.current(pastedFiles);
+			}
+		};
 		node.addEventListener("keydown", onKeyDown);
-		return () => node.removeEventListener("keydown", onKeyDown);
-	}, [streaming]);
+		node.addEventListener("paste", onPaste as EventListener);
+		return () => {
+			node.removeEventListener("keydown", onKeyDown);
+			node.removeEventListener("paste", onPaste as EventListener);
+		};
+	}, [streaming, sessionId]);
+
+	// Web drag-and-drop image attach on the Composer card.
+	useEffect(() => {
+		if (typeof document === "undefined") return;
+		const card = document.getElementById("pie-composer-card");
+		if (!card) return;
+		let depth = 0;
+		const hasFiles = (dt: DataTransfer | null): boolean =>
+			Boolean(dt && (dt.files?.length > 0 || Array.from(dt.types ?? []).includes("Files")));
+		const onDragEnter = (event: DragEvent) => {
+			if (!hasFiles(event.dataTransfer)) return;
+			event.preventDefault();
+			depth += 1;
+			setDragOver(true);
+		};
+		const onDragOver = (event: DragEvent) => {
+			if (!hasFiles(event.dataTransfer)) return;
+			event.preventDefault();
+			if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+		};
+		const onDragLeave = (event: DragEvent) => {
+			if (!hasFiles(event.dataTransfer)) return;
+			depth = Math.max(0, depth - 1);
+			if (depth === 0) setDragOver(false);
+		};
+		const onDrop = (event: DragEvent) => {
+			if (!hasFiles(event.dataTransfer)) return;
+			event.preventDefault();
+			depth = 0;
+			setDragOver(false);
+			const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : [];
+			if (files.length > 0) {
+				void incomingFilesRef.current(files);
+			}
+		};
+		card.addEventListener("dragenter", onDragEnter as EventListener);
+		card.addEventListener("dragover", onDragOver as EventListener);
+		card.addEventListener("dragleave", onDragLeave as EventListener);
+		card.addEventListener("drop", onDrop as EventListener);
+		return () => {
+			card.removeEventListener("dragenter", onDragEnter as EventListener);
+			card.removeEventListener("dragover", onDragOver as EventListener);
+			card.removeEventListener("dragleave", onDragLeave as EventListener);
+			card.removeEventListener("drop", onDrop as EventListener);
+		};
+	}, [sessionId]);
 
 	const submit = async (delivery: Delivery) => {
 		const text = draft.trim();
@@ -105,6 +409,8 @@ export function Composer() {
 		);
 		if (disposition === "queued" || disposition === "busy-confirmed") {
 			setDraft("");
+			setCursorPos(0);
+			setMentionDismissedAt(null);
 			setImages([]);
 			clearError();
 			setQueuedTip(true);
@@ -124,30 +430,64 @@ export function Composer() {
 	return (
 		<View style={styles.root}>
 			{queuedTip && <Text style={styles.tip}>{t("chat.queue")} · ok</Text>}
-			<View style={styles.card}>
-				{/* paseo.png composer: borderless multiline field on the card,
-				    the affordance (attach / model / thinking / send) runs along
-				    the bottom edge of the card. */}
-				<TextInput
-					nativeID="pie-composer-input"
-					placeholder={streaming ? t("chat.placeholderStreaming") : t("chat.placeholder")}
-					placeholderTextColor={theme.colors.foregroundExtraMuted}
-					multiline
-					value={draft}
-					onChangeText={setDraft}
-					style={[styles.input, { minHeight: height }]}
-					ref={inputRef}
-					onSubmitEditing={() => {
-						void submit("auto");
-					}}
-				/>
-				<AttachStrip images={images} onRemove={(i) => setImages((prev) => prev.filter((_, j) => j !== i))} label={t("chat.removeImage")} />
-				{draft.length > 4000 && <Text style={styles.limit}>{draft.length}/∞</Text>}
-				<View style={styles.cardBar}>
-					<AttachButton
-						label={t("chat.attachImage")}
-						onAttach={(list) => setImages((prev) => [...prev, ...list])}
+			<View style={styles.cardAnchor}>
+				{activeMention ? (
+					<FileMentionPopover
+						items={mentionSuggestions}
+						activeIndex={mentionIndex}
+						loading={filesLoading}
+						onSelect={selectFileMention}
 					/>
+				) : null}
+				<View
+					nativeID="pie-composer-card"
+					testID="composer-card"
+					style={[styles.card, dragOver && styles.cardDragOver]}
+				>
+					{dragOver ? (
+						<Text style={styles.dropHint} testID="composer-drop-hint">
+							{t("chat.dropImagesHint")}
+						</Text>
+					) : null}
+					{/* paseo.png composer: borderless multiline field on the card,
+					    the affordance (attach / model / thinking / send) runs along
+					    the bottom edge of the card. */}
+					<TextInput
+						nativeID="pie-composer-input"
+						placeholder={streaming ? t("chat.placeholderStreaming") : t("chat.placeholder")}
+						placeholderTextColor={theme.colors.foregroundExtraMuted}
+						multiline
+						value={draft}
+						onChangeText={(next) => {
+							setDraft(next);
+							if (typeof document !== "undefined") {
+								const el = document.getElementById("pie-composer-input") as HTMLTextAreaElement | null;
+								setCursorPos(el?.selectionEnd ?? next.length);
+							} else {
+								setCursorPos(next.length);
+							}
+						}}
+						onSelectionChange={(e) => {
+							setCursorPos(e.nativeEvent.selection.end);
+						}}
+						style={[styles.input, { minHeight: height }]}
+						ref={inputRef}
+						onSubmitEditing={() => {
+							void submit("auto");
+						}}
+					/>
+					<AttachStrip
+						images={images}
+						onRemove={(i) => setImages((prev) => prev.filter((_, j) => j !== i))}
+						label={t("chat.removeImage")}
+					/>
+					{draft.length > 4000 && <Text style={styles.limit}>{draft.length}/∞</Text>}
+					<View style={styles.cardBar}>
+						<AttachButton
+							label={t("chat.attachImage")}
+							currentCount={images.length}
+							onAttach={handleAttachResult}
+						/>
 					<AgentControlsRow
 						models={models}
 						pendingModel={pendingModel}
@@ -206,7 +546,15 @@ export function Composer() {
 						</Pressable>
 					)}
 				</View>
+				</View>
 			</View>
+			{belowWidgets.length > 0 ? (
+				<View style={styles.belowWidgets} testID="composer-below-widgets">
+					{belowWidgets.map((w) => (
+						<WidgetView key={`${w.sessionId}:${w.key}`} widget={w} />
+					))}
+				</View>
+			) : null}
 		</View>
 	);
 }
@@ -423,5 +771,22 @@ const styles = StyleSheet.create((theme) => ({
 		color: theme.colors.foregroundExtraMuted,
 		fontSize: theme.fontSize.sm,
 		padding: theme.spacing[2],
+	},
+	belowWidgets: {
+		gap: theme.spacing[2],
+	},
+	cardAnchor: {
+		position: "relative",
+	},
+	cardDragOver: {
+		borderColor: theme.colors.accent,
+		backgroundColor: theme.colors.surface1,
+	},
+	dropHint: {
+		color: theme.colors.foregroundMuted,
+		fontSize: theme.fontSize.sm,
+		fontWeight: theme.fontWeight.medium,
+		paddingHorizontal: theme.spacing[3],
+		paddingTop: theme.spacing[2],
 	},
 }));

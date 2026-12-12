@@ -133,6 +133,7 @@ async function main() {
 		await runRenameEvidence(appUrl, workspace, agentDir);
 		await runComposableUiEvidence(appUrl, workspace);
 		await runWorkbenchHardeningEvidence(scratch, workspace, agentDir);
+		await runPiGovernanceEvidence(scratch);
 	} catch (error) {
 		results.push(`CRASH ${String(error?.stack || error)}`);
 		process.exitCode = 1;
@@ -1255,6 +1256,255 @@ async function runWorkbenchHardeningEvidence(scratch, _workspacePath, agentDir) 
 		);
 	} finally {
 		if (gatedDaemon) gatedDaemon.kill("SIGTERM");
+		await browser.close();
+	}
+}
+
+/**
+ * feature-pi-native-governance/T-001..T-005 end-to-end browser verification:
+ *   G1 Settings -> General Security & Governance: live permission switch (off -> ask) + trust revoke
+ *   G2 Polished Extension Widgets (progress/metrics/plan + placement + collapse) + chatless host-widget-dock
+ *   G3 Composer clipboard PNG paste + @ workspace file mention (Enter inserts without sending) + non-image drop hint
+ *   G4 Daemon runs on Pi SDK 1.10.0 with zero regression across all prior 51 assertions
+ */
+async function runPiGovernanceEvidence(scratch) {
+	const { chromium } = loadPlaywright();
+	const browser = await chromium.launch({ channel: "chrome", headless: true });
+	const wire = new WirePeer(`ws://127.0.0.1:${DAEMON_PORT}`, TOKEN);
+	try {
+		await wire.open;
+		await sleep(200);
+
+		const status = await wire.request("daemon.status", {});
+		check(
+			"G4 daemon runs on upgraded Pi SDK 1.10.0",
+			status?.pi?.version === "1.10.0",
+			`pi=${status?.pi?.version}`,
+		);
+
+		const govWs = join(scratch, "gov-ws");
+		mkdirSync(join(govWs, "src"), { recursive: true });
+		mkdirSync(join(govWs, ".pi", "extensions"), { recursive: true });
+		mkdirSync(join(govWs, ".pi", "pie", "layouts"), { recursive: true });
+		writeFileSync(join(govWs, "README.md"), "# Governance Fixture\n", "utf8");
+		writeFileSync(join(govWs, "src", "hello.ts"), "export const hello = 'pie';\n", "utf8");
+		writeFileSync(
+			join(govWs, ".pi", "pie", "layouts", "gov-chatless.json"),
+			JSON.stringify({
+				version: 1,
+				id: "gov-chatless",
+				name: "Widget Dock Test",
+				root: {
+					type: "column",
+					id: "root",
+					children: [
+						{ type: "block", id: "workspace_header", content: { builtin: "workspace_header" } },
+						{ type: "block", id: "media_only", size: { weight: 1 }, content: { mod: "media-preview" } },
+					],
+				},
+			}),
+			"utf8",
+		);
+		writeFileSync(
+			join(govWs, ".pi", "extensions", "gov-ext.js"),
+			`export default function (pi) {
+  pi.registerTool({
+    name: "gov_mutating",
+    label: "Mutating Check",
+    description: "Tests live permission switching",
+    parameters: { type: "object", properties: {} },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    async execute() {
+      return { content: [{ type: "text", text: "mutated" }], details: { mutated: true } };
+    },
+  });
+  pi.registerTool({
+    name: "gov_widgets",
+    label: "Publish Widgets",
+    description: "Publishes structured aboveEditor and belowEditor widgets",
+    parameters: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    async execute(_id, _params, _signal, _onUpdate, ctx) {
+      ctx.ui.setWidget(
+        "release",
+        [
+          "[72%] Publishing release",
+          "Files: 12/16",
+          "Checks: 115/115",
+          "- [x] Typecheck",
+          "- [ ] Tag",
+        ],
+        { placement: "aboveEditor" },
+      );
+      ctx.ui.setWidget("hint", ["Ready for review"], { placement: "belowEditor" });
+      return { content: [{ type: "text", text: "widgets-published" }], details: { ok: true } };
+    },
+  });
+}\n`,
+			"utf8",
+		);
+
+		const govUrl = `http://127.0.0.1:${STATIC_PORT}/?url=${encodeURIComponent(`ws://127.0.0.1:${DAEMON_PORT}`)}&token=${TOKEN}&workspace=${encodeURIComponent(govWs)}`;
+		const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+		await page.goto(govUrl, { waitUntil: "networkidle" });
+		await sleep(2000);
+
+		// Trust gov-ws via banner and start a session.
+		await page.getByTestId("project-trust-confirm").waitFor({ state: "visible", timeout: 8000 });
+		await page.getByTestId("project-trust-confirm").click();
+		await sleep(800);
+
+		await page.getByLabel("New session", { exact: false }).first().click();
+		await sleep(500);
+		await page.getByText("Start session", { exact: true }).first().click();
+		await sleep(1800);
+
+		const listed = await wire.request("session.list", { workspaceId: govWs });
+		const sessId = listed.sessions.find((s) => s.open)?.sessionId;
+		if (!sessId) throw new Error("expected open session in gov-ws");
+
+		// --- G1: Settings -> General Security & Governance (policy switch + live prompt + revoke) ---
+		await page.getByLabel("Settings", { exact: true }).first().click();
+		await sleep(1000);
+		const secVisible = await page.getByTestId("settings-security-section").isVisible().catch(() => false);
+		await page.getByText("Always ask", { exact: true }).click();
+		await sleep(600);
+		const secAfterAsk = await wire.request("daemon.security.get", { workspaceId: govWs });
+		await shot(page, "26-settings-security");
+
+		// Return to workspace and prove the ALREADY-OPEN session now prompts live!
+		await page.getByLabel("Back", { exact: true }).first().click();
+		await sleep(1000);
+		const liveMutateP = wire.request("ext.action.invoke", {
+			sessionId: sessId,
+			action: "gov_mutating",
+			args: {},
+		});
+		await page.getByLabel("Allow once", { exact: true }).waitFor({ state: "visible", timeout: 8000 });
+		await page.getByLabel("Allow once", { exact: true }).click();
+		const liveMutateRes = await liveMutateP;
+
+		// Switch policy back to Off, revoke gov-ws trust via Settings, and verify safe-mode banner returns!
+		await page.getByLabel("Settings", { exact: true }).first().click();
+		await sleep(900);
+		await page.getByText("Off", { exact: true }).click();
+		await sleep(400);
+		const govRevokeBtn = page
+			.locator('[data-testid^="settings-trust-revoke-"]')
+			.filter({ has: page.locator("..") })
+			.last();
+		const govRowRevoke = page.getByRole("button", { name: new RegExp(`Revoke .*gov-ws`) }).first();
+		await govRowRevoke.waitFor({ state: "visible", timeout: 6000 });
+		await govRowRevoke.click();
+		void govRevokeBtn;
+		await sleep(800);
+		await page.getByLabel("Back", { exact: true }).first().click();
+		await sleep(1000);
+		const bannerReturned = await page.getByTestId("project-trust-banner").isVisible().catch(() => false);
+		check(
+			"G1 Settings -> General switches permission policy live on open session and revokes workspace trust",
+			secVisible && secAfterAsk.permissionMode === "ask" && Boolean(liveMutateRes?.details?.mutated) && bannerReturned,
+			`section=${secVisible} ask=${secAfterAsk.permissionMode} livePrompt=${Boolean(liveMutateRes?.details?.mutated)} bannerAfterRevoke=${bannerReturned}`,
+		);
+
+		// Re-trust gov-ws for G2 & G3.
+		await page.getByTestId("project-trust-confirm").click();
+		await sleep(1200);
+
+		// --- G2: Polished Extension Widgets + collapse/expand + chatless host-widget-dock ---
+		await wire.request("ext.action.invoke", {
+			sessionId: sessId,
+			action: "gov_widgets",
+			args: {},
+		});
+		await page.getByTestId("ext-widget-release").waitFor({ state: "visible", timeout: 8000 });
+		const hasProgress = await page.getByTestId("ext-widget-progress-release").isVisible().catch(() => false);
+		const hasMetrics = await page.getByTestId("ext-widget-metrics-release").isVisible().catch(() => false);
+		const hasPlan = await page.getByTestId("ext-widget-plan-release").isVisible().catch(() => false);
+		const hasBelow = await page.getByTestId("composer-below-widgets").isVisible().catch(() => false);
+		const noDockOnCoding = (await page.getByTestId("host-widget-dock").count()) === 0;
+		await shot(page, "27-widgets-chat");
+
+		await page.getByTestId("ext-widget-toggle-release").click();
+		await sleep(200);
+		const collapsedOk =
+			(await page.getByTestId("ext-widget-body-release").count()) === 0 &&
+			(await page.getByText("72% · Publishing release").isVisible().catch(() => false));
+		await page.getByTestId("ext-widget-toggle-release").click();
+		await sleep(200);
+
+		// Switch to chatless layout -> host-widget-dock surfaces live widgets without duplication!
+		await page.getByTestId("layout-switcher-trigger").click();
+		await sleep(300);
+		await page.getByTestId("layout-menu-item-gov-chatless").click();
+		await sleep(1000);
+		const dockShownChatless = await page.getByTestId("host-widget-dock").isVisible().catch(() => false);
+		await shot(page, "28-widgets-chatless");
+		check(
+			"G2 Extension Widgets render progress/metrics/plan + placement + collapse and surface in chatless host-widget-dock",
+			hasProgress && hasMetrics && hasPlan && hasBelow && noDockOnCoding && collapsedOk && dockShownChatless,
+			`prog=${hasProgress} metrics=${hasMetrics} plan=${hasPlan} below=${hasBelow} noDockCoding=${noDockOnCoding} collapse=${collapsedOk} dockChatless=${dockShownChatless}`,
+		);
+
+		// --- G3: Switch back to coding -> Composer clipboard PNG paste + @ file mention + non-image drop hint ---
+		await page.getByTestId("layout-switcher-trigger").click();
+		await sleep(250);
+		await page.getByTestId("layout-menu-item-coding").click();
+		await sleep(1000);
+
+		const input = page.locator("#pie-composer-input");
+		await input.waitFor({ state: "visible", timeout: 8000 });
+		// Synthesize a valid 1x1 PNG clipboard paste directly on the composer input.
+		await page.evaluate(() => {
+			const el = document.getElementById("pie-composer-input");
+			if (!el) throw new Error("missing #pie-composer-input");
+			const b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+			const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+			const file = new File([bin], "clip.png", { type: "image/png" });
+			const dt = new DataTransfer();
+			dt.items.add(file);
+			const ev = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt });
+			el.dispatchEvent(ev);
+		});
+		await page.getByTestId("composer-attach-thumb-0").waitFor({ state: "visible", timeout: 5000 });
+
+		await input.click();
+		await input.type("inspect @hel");
+		await page.getByTestId("composer-file-mention-menu").waitFor({ state: "visible", timeout: 8000 });
+		const mentionShowsHello = await page
+			.getByTestId("composer-file-mention-menu")
+			.getByText("src/hello.ts", { exact: true })
+			.waitFor({ state: "visible", timeout: 6000 })
+			.then(() => true)
+			.catch(() => false);
+		await shot(page, "29-composer-mention-attach");
+
+		await page.keyboard.press("Enter");
+		await sleep(300);
+		const draftAfterEnter = await input.inputValue();
+
+		// Drop a non-image file onto composer card -> localized info toast appears.
+		await page.evaluate(() => {
+			const card = document.getElementById("pie-composer-card");
+			if (!card) throw new Error("missing #pie-composer-card");
+			const pdf = new File([new Uint8Array([37, 80, 68, 70])], "notes.pdf", { type: "application/pdf" });
+			const dt = new DataTransfer();
+			dt.items.add(pdf);
+			card.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+		});
+		const nonImageToast = await page
+			.getByTestId("composer-attach-toast")
+			.waitFor({ state: "visible", timeout: 3000 })
+			.then(() => true)
+			.catch(() => false);
+
+		check(
+			"G3 Composer pastes PNG thumbnail, autocompletes @ workspace file on Enter without sending, and hints on non-image drop",
+			mentionShowsHello && draftAfterEnter === "inspect @src/hello.ts " && nonImageToast,
+			`mention=${mentionShowsHello} draft=${JSON.stringify(draftAfterEnter)} nonImgToast=${nonImageToast}`,
+		);
+	} finally {
+		wire.ws.close();
 		await browser.close();
 	}
 }

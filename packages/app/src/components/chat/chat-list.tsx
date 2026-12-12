@@ -15,6 +15,7 @@ import { StreamItemRow } from "@/components/chat/stream-row";
 import { PermissionCard } from "@/components/chat/permission-card";
 import { PermissionBatchBar } from "@/components/chat/permission-batch-bar";
 import { WidgetView } from "@/components/widgets/widget-view";
+import { splitWidgetsByPlacement } from "@/components/widgets/widget-model";
 import { buildStreamItems } from "@/agent-stream/adapter";
 import { buildAgentStreamRenderModel } from "@/agent-stream/model";
 import { isWeb } from "@/constants/platform";
@@ -37,10 +38,13 @@ export function ChatList() {
 	const permissions = useConnectionStore((s) => s.permissions);
 	const viewportRef = useRef<StreamViewportHandle | null>(null);
 
-	const sessionIdNow = useConnectionStore.getState().sessionId;
-	const liveWidgets = Object.values(widgets).filter(
-		(w) => w.sessionId === sessionIdNow,
-	);
+	const sessionIdNow = useConnectionStore((s) => s.sessionId);
+	const { aboveEditor: liveWidgets } = useMemo(() => {
+		const sessionWidgets = Object.values(widgets).filter(
+			(w) => w.sessionId === sessionIdNow,
+		);
+		return splitWidgetsByPlacement(sessionWidgets);
+	}, [widgets, sessionIdNow]);
 
 	const stream = useMemo(
 		() =>

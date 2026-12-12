@@ -1,6 +1,6 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { HostSessionError } from "../../core/host-session.js";
 import { isIgnoredName } from "../../services/fs-service.js";
@@ -91,9 +91,19 @@ export function registerWorkspaceCommands(router: CommandRouter, deps: HandlerDe
 		}
 		const trusted = args["trusted"] as boolean;
 		const status = deps.trustService.setTrusted(workspaceId, trusted);
+		const canon = (dir: string): string => {
+			const abs = resolve(dir);
+			try {
+				return realpathSync(abs);
+			} catch {
+				return abs;
+			}
+		};
+		const targetCanon = canon(workspaceId);
 		let reloadedSessions = 0;
 		for (const host of deps.registry.open) {
-			if (host.cwd === workspaceId || host.cwd.startsWith(`${workspaceId}/`)) {
+			const hostCanon = canon(host.cwd);
+			if (hostCanon === targetCanon || hostCanon.startsWith(`${targetCanon}/`)) {
 				const res = await host.setProjectTrusted(status.trusted);
 				if (res.status === "applied") reloadedSessions += 1;
 			}

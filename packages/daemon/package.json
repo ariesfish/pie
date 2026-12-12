@@ -15,7 +15,7 @@
 		"test": "vitest run --root ."
 	},
 	"dependencies": {
-		"@earendil-works/pi-coding-agent": "1.1.0",
+		"@earendil-works/pi-coding-agent": "1.10.0",
 		"@pie/protocol": "*",
 		"ws": "^8.18.0"
 	},

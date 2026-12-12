@@ -8,6 +8,7 @@ import type { ConfigService } from "../../services/config-service.js";
 import type { UiService } from "../../services/ui-service.js";
 import type { UiHttpService } from "../../services/ui-http-service.js";
 import type { ProjectTrustService } from "../../services/project-trust-service.js";
+import type { SecurityPolicyService } from "../../services/security-policy-service.js";
 import type { PermissionMode } from "../../pi/permissions.js";
 
 /** One session-scoped wire event (the server adds no envelope here). */
@@ -29,10 +30,11 @@ export interface HandlerDeps {
 	uiService: UiService;
 	uiHttpService: UiHttpService;
 	trustService: ProjectTrustService;
+	securityPolicy: SecurityPolicyService;
 	daemonOrigin: () => string;
 	piVersion: string;
 	piAgentDir: string;
-	permissionMode?: PermissionMode;
+	getPermissionMode: () => PermissionMode;
 	permissionTimeoutMs?: number;
 	attachedClients: () => number;
 	broadcast: (sessionId: string, ev: EventName, data: unknown) => void;

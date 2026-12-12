@@ -5,7 +5,7 @@
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { SessionListItem, WorkspaceInfo } from "@pie/protocol";
 import { HostSession, HostSessionError, type HostSessionOptions } from "./host-session.js";
@@ -95,7 +95,11 @@ export class SessionRegistry {
 		sessionId: string,
 		entryId: string,
 		position: "at" | "before",
-		opts: { permissionMode?: HostSessionOptions["permissionMode"]; permissionTimeoutMs?: number },
+		opts: {
+			permissionMode?: HostSessionOptions["permissionMode"];
+			permissionTimeoutMs?: number;
+			projectTrusted?: HostSessionOptions["projectTrusted"];
+		},
 	): Promise<{ sessionId: string; sessionFile?: string; selectedText?: string }> {
 		const host = this.sessions.get(sessionId);
 		if (!host) throw new HostSessionError(`Session not open: ${sessionId}`, "not_found");
@@ -147,6 +151,7 @@ export class SessionRegistry {
 			emit: (ev) => forkEmit(ev),
 			permissionMode: opts.permissionMode,
 			permissionTimeoutMs: opts.permissionTimeoutMs,
+			projectTrusted: opts.projectTrusted,
 		});
 		return {
 			sessionId: forked.sessionId,
@@ -173,7 +178,7 @@ export class SessionRegistry {
 		const infos = await SessionManager.listAll(sessionsDir);
 		const info = infos.find((i) => i.id === sessionId);
 		if (!info) return false;
-		SessionManager.open(info.path, undefined, info.cwd).appendSessionInfo(name);
+		SessionManager.open(info.path, dirname(info.path), info.cwd).appendSessionInfo(name);
 		return true;
 	}
 

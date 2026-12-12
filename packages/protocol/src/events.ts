@@ -9,7 +9,12 @@
 
 import type { EntryId, RequestId, SessionId } from "./ids.js";
 import type { SessionListItem } from "./commands.js";
-import type { ProjectTrustReason, UiChangedKind, UiDiagnosticError } from "./ui.js";
+import type {
+	PermissionPolicyMode,
+	ProjectTrustReason,
+	UiChangedKind,
+	UiDiagnosticError,
+} from "./ui.js";
 import type {
 	ContextUsage,
 	ModelRef,
@@ -307,6 +312,15 @@ export interface EventPayloadMap {
 	"ui.changed": UiChangedData;
 	/** Project trust status changed for a workspace. */
 	"workspace.trust.changed": WorkspaceTrustChangedData;
+	/** Daemon tool permission policy changed. */
+	"daemon.security.changed": DaemonSecurityChangedData;
+}
+
+/** Payload of `daemon.security.changed`. */
+export interface DaemonSecurityChangedData {
+	permissionMode: PermissionPolicyMode;
+	persistedMode: PermissionPolicyMode;
+	cliOverride: boolean;
 }
 
 /** Payload of `workspace.trust.changed`. */

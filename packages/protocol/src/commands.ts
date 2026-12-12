@@ -11,8 +11,10 @@ import type { EntryId, RequestId, SessionId, WorkspaceId } from "./ids.js";
 import type { DesktopLayoutDocument } from "./layout.js";
 import type { SessionSnapshot } from "./tree.js";
 import type {
+	DaemonSecurityStatus,
 	ExtActionInfo,
 	ExtActionInvokeResult,
+	PermissionPolicyMode,
 	ProjectTrustReason,
 	UiDiagnosticError,
 	UiLayoutSummary,
@@ -584,6 +586,21 @@ export interface CommandMap {
 	"ext.action.invoke": {
 		args: { sessionId: SessionId; action: string; args?: Record<string, unknown> };
 		result: ExtActionInvokeResult;
+	};
+	/** Read daemon security governance state (active/persisted permission policy + trusted workspaces). */
+	"daemon.security.get": {
+		args: { workspaceId?: WorkspaceId };
+		result: DaemonSecurityStatus;
+	};
+	/** Update tool permission policy, persist to `<agentDir>/pie/policy.json`, and apply live to open sessions. */
+	"daemon.security.set": {
+		args: { permissionMode: PermissionPolicyMode };
+		result: {
+			permissionMode: PermissionPolicyMode;
+			persistedMode: PermissionPolicyMode;
+			cliOverride: boolean;
+			updatedSessions: number;
+		};
 	};
 }
 

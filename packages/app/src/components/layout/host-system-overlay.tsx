@@ -12,16 +12,21 @@
  *   3. Bridges for `session.ext.notify` -> Toast and `session.ext.title` ->
  *      web `document.title`.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { ShieldAlert, X } from "lucide-react-native";
+import { Layers, ShieldAlert, X } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { hasVisibleChatSurface, type ExtDialogData } from "@pie/protocol";
+import {
+	hasVisibleChatSurface,
+	hasVisibleWidgetSurface,
+	type ExtDialogData,
+} from "@pie/protocol";
 
 import { PermissionBatchBar } from "@/components/chat/permission-batch-bar";
 import { PermissionCard } from "@/components/chat/permission-card";
+import { WidgetView } from "@/components/widgets/widget-view";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
@@ -36,7 +41,9 @@ export function HostSystemOverlay() {
 	const isCompact = useIsCompactFormFactor();
 	const toast = useToast();
 
+	const sessionId = useConnectionStore((s) => s.sessionId);
 	const permissions = useConnectionStore((s) => s.permissions);
+	const widgets = useConnectionStore((s) => s.widgets);
 	const dialogs = useConnectionStore((s) => s.dialogs);
 	const lastNotify = useConnectionStore((s) => s.lastNotify);
 	const extTitle = useConnectionStore((s) => s.extTitle);
@@ -75,6 +82,15 @@ export function HostSystemOverlay() {
 		!isCompact &&
 		permissions.length > 0 &&
 		!hasVisibleChatSurface(activeLayout, activeInteraction);
+
+	const activeWidgets = useMemo(
+		() => Object.values(widgets).filter((w) => w.sessionId === sessionId),
+		[widgets, sessionId],
+	);
+	const showFallbackWidgetDock =
+		!isCompact &&
+		activeWidgets.length > 0 &&
+		!hasVisibleWidgetSurface(activeLayout, activeInteraction);
 
 	const activeDialog = dialogs[0] ?? null;
 	const showTrustBanner =
@@ -124,6 +140,29 @@ export function HostSystemOverlay() {
 								</Text>
 							</Pressable>
 						</View>
+					</View>
+				</View>
+			) : null}
+
+			{showFallbackWidgetDock ? (
+				<View
+					style={styles.widgetDockAnchor}
+					pointerEvents="box-none"
+					testID="host-widget-dock"
+				>
+					<View style={styles.permissionDockCard} pointerEvents="auto">
+						<View style={styles.dockHeader}>
+							<Layers size={14} color={theme.colors.foregroundMuted} strokeWidth={1.75} />
+							<Text style={styles.dockTitle}>{t("widgets.dockTitle")}</Text>
+						</View>
+						<ScrollView
+							style={styles.dockScroll}
+							contentContainerStyle={styles.dockContent}
+						>
+							{activeWidgets.map((w) => (
+								<WidgetView key={`${w.sessionId}:${w.key}`} widget={w} />
+							))}
+						</ScrollView>
 					</View>
 				</View>
 			) : null}
@@ -478,6 +517,15 @@ const styles = StyleSheet.create((theme) => ({
 		alignItems: "center",
 		justifyContent: "flex-end",
 		gap: theme.spacing[2],
+	},
+	widgetDockAnchor: {
+		position: "absolute",
+		left: theme.spacing[4],
+		bottom: theme.spacing[4],
+		zIndex: OVERLAY_Z.floating,
+		maxWidth: 400,
+		width: "90%",
+		maxHeight: "55%",
 	},
 	permissionDockAnchor: {
 		position: "absolute",

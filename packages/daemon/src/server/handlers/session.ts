@@ -217,7 +217,10 @@ export function registerSessionCommands(router: CommandRouter, deps: HandlerDeps
 		if (lock) throw lock;
 		const entryId = requiredString(args, "entryId");
 		const position = (args["position"] ?? "at") as "at" | "before";
-		const forked = await deps.registry.forkSession(host.sessionId, entryId, position, permissionOptions(deps));
+		const forked = await deps.registry.forkSession(host.sessionId, entryId, position, {
+			...permissionOptions(deps),
+			projectTrusted: (sessionCwd) => deps.trustService.isProjectTrusted(sessionCwd),
+		});
 		return forked;
 	});
 

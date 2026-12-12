@@ -26,10 +26,9 @@ mkdirSync(join(staging, "packages"), { recursive: true });
 
 const rootPkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
 const rootLock = JSON.parse(readFileSync(join(repoRoot, "package-lock.json"), "utf8"));
-// The staging tree is a separate npm project: without these pins, Pi's
-// caret-range transitive deps resolve to newer (incompatible) 1.4 packages
-// while the daemon still embeds pi-coding-agent 1.1.0. Pin every scoped Pi
-// package to the version the dev lockfile uses.
+// The staging tree is a separate npm project: without these pins, transitive
+// caret ranges could drift from the versions verified in the dev lockfile.
+// Pin every scoped Pi package to the exact version in package-lock.json.
 const piOverrides = {};
 for (const [path, meta] of Object.entries(rootLock.packages ?? {})) {
 	const match = path.match(/^node_modules\/(@earendil-works\/[^/]+)$/);

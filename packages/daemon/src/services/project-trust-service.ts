@@ -21,7 +21,7 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
-import type { ProjectTrustReason } from "@pie/protocol";
+import type { ProjectTrustReason, TrustedWorkspaceEntry } from "@pie/protocol";
 
 export interface WorkspaceTrustEvaluation {
 	trusted: boolean;
@@ -171,6 +171,22 @@ export class ProjectTrustService {
 	isProjectTrusted(workspaceDir?: string): boolean {
 		if (!workspaceDir) return true;
 		return this.evaluate(workspaceDir).trusted;
+	}
+
+	get trustAllWorkspaces(): boolean {
+		return this.trustAll;
+	}
+
+	listTrustedWithStatus(): TrustedWorkspaceEntry[] {
+		const trusted = [...this.readTrustedSet()].sort();
+		return trusted.map((path) => {
+			const exists = existsSync(path);
+			return {
+				path,
+				exists,
+				reasons: exists ? inspectWorkspaceProjectConfig(path) : [],
+			};
+		});
 	}
 
 	setTrusted(workspaceDir: string, trusted: boolean): WorkspaceTrustEvaluation {

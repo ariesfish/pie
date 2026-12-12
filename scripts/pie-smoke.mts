@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { VERSION as PI_VERSION } from "@earendil-works/pi-coding-agent";
 import { DaemonServer } from "../packages/daemon/src/server/server.js";
 import { DAEMON_VERSION } from "../packages/daemon/src/version.js";
 
@@ -39,7 +40,7 @@ const server = new DaemonServer({
 	token: TOKEN,
 	agentDir: join(dir, "agent-home"),
 	servePage: true,
-	piVersion: "1.1.0",
+	piVersion: PI_VERSION,
 	piAgentDir: join(dir, "agent-home"),
 });
 
@@ -598,6 +599,36 @@ try {
 		throw new Error(`expected untrusted_ping after trust: ${JSON.stringify(unlockedPing)}`);
 	}
 	ok("workspace.trust gating + live unlock", `reloaded=${trustedRes.reloadedSessions}`);
+
+	// --- Security & Governance (feature-pi-native-governance/T-002) ------------------
+	const secBefore = await request("daemon.security.get", { workspaceId: untrustedWs });
+	if (
+		secBefore.permissionMode !== "off" ||
+		!secBefore.trustedWorkspaces.some((e: any) => e.path.endsWith("untrusted-workspace"))
+	) {
+		throw new Error(`unexpected daemon.security.get before set: ${JSON.stringify(secBefore)}`);
+	}
+	const secAsk = await request("daemon.security.set", { permissionMode: "ask" });
+	if (secAsk.permissionMode !== "ask" || secAsk.persistedMode !== "ask" || secAsk.updatedSessions < 1) {
+		throw new Error(`unexpected daemon.security.set(ask): ${JSON.stringify(secAsk)}`);
+	}
+	const secOff = await request("daemon.security.set", { permissionMode: "off" });
+	if (secOff.permissionMode !== "off" || secOff.persistedMode !== "off") {
+		throw new Error(`unexpected daemon.security.set(off): ${JSON.stringify(secOff)}`);
+	}
+	const revokedRes = await request("workspace.trust", { workspaceId: untrustedWs, trusted: false });
+	if (revokedRes.trusted !== false || revokedRes.reloadedSessions < 1) {
+		throw new Error(`expected workspace.trust revoke: ${JSON.stringify(revokedRes)}`);
+	}
+	const postRevokeLayouts = await request("ui.layouts.list", { workspaceId: untrustedWs });
+	if (postRevokeLayouts.layouts.some((l: any) => l.id === "untrusted-desk")) {
+		throw new Error("expected untrusted-desk layout withheld again after revoke");
+	}
+	const postRevokeActions = await request("ext.action.list", { sessionId: untrustedSess.sessionId });
+	if (postRevokeActions.actions.some((a: any) => a.name === "untrusted_ping")) {
+		throw new Error("expected untrusted_ping action withheld again after revoke");
+	}
+	ok("daemon.security.get/set + workspace.trust revoke", `updated=${secAsk.updatedSessions} reloaded=${revokedRes.reloadedSessions}`);
 
 	ws.close();
 	await server.stop();

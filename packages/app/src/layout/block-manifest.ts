@@ -74,6 +74,11 @@ const MANIFESTS = {
 		supportsFloating: true,
 		labelKey: "workspace.rail.activity",
 	},
+	widgets: {
+		kind: "widgets",
+		supportsFloating: true,
+		labelKey: "panels.widgets",
+	},
 } satisfies Record<BuiltinBlockKind, BuiltinBlockManifest>;
 
 export function getBuiltinBlockManifest(kind: BuiltinBlockKind): BuiltinBlockManifest {

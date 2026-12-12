@@ -9,6 +9,7 @@ import {
 	findLayoutTarget,
 	hasVisibleChatSurface,
 	hasVisibleSidebar,
+	hasVisibleWidgetSurface,
 	isValidLayoutColor,
 	normalizeDesktopLayout,
 	normalizeShortcut,
@@ -228,8 +229,34 @@ describe("DesktopLayout schema and normalization", () => {
 		};
 		expect(hasVisibleChatSurface(modOnly, empty)).toBe(false);
 		expect(hasVisibleSidebar(modOnly, empty)).toBe(false);
+		expect(hasVisibleWidgetSurface(modOnly, empty)).toBe(false);
 		expect(
 			hasVisibleChatSurface(modOnly, { ...empty, activeStack: { main_stack: "chat" } }),
 		).toBe(true);
+
+		const withWidgets = validateDesktopLayout({
+			version: 1,
+			id: "with-widgets",
+			name: "With Widgets",
+			root: {
+				type: "row",
+				id: "root",
+				children: [
+					{ type: "block", id: "canvas", size: { weight: 1 }, content: { mod: "media-preview" } },
+					{ type: "block", id: "widgets_pane", size: { px: 280 }, content: { builtin: "widgets" } },
+				],
+			},
+		});
+		expect(withWidgets.ok).toBe(true);
+		if (withWidgets.ok) {
+			expect(hasVisibleChatSurface(withWidgets.layout, empty)).toBe(false);
+			expect(hasVisibleWidgetSurface(withWidgets.layout, empty)).toBe(true);
+			expect(
+				hasVisibleWidgetSurface(withWidgets.layout, {
+					...empty,
+					hidden: { widgets_pane: true },
+				}),
+			).toBe(false);
+		}
 	});
 });

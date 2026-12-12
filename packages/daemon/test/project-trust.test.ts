@@ -9,6 +9,7 @@ import {
 } from "../src/services/project-trust-service.js";
 import { UiService } from "../src/services/ui-service.js";
 import { HostSession } from "../src/core/host-session.js";
+import { SessionRegistry } from "../src/core/daemon.js";
 
 describe("ProjectTrustService — workspace trust gating (T-004)", () => {
 	let root: string;
@@ -139,6 +140,38 @@ describe("ProjectTrustService — workspace trust gating (T-004)", () => {
 			expect(invoked.details).toEqual({ ok: true });
 		} finally {
 			ui.closeAll();
+		}
+	});
+
+	it("preserves untrusted gating across SessionRegistry.forkSession and keeps isolated sessionDir under Pi SDK 1.10", async () => {
+		const trust = new ProjectTrustService({ agentDir });
+		const registry = new SessionRegistry({
+			agentDir,
+			emitToConnections: () => {},
+		});
+		const host = await registry.openSession({
+			cwd: projectWs,
+			mode: "new",
+			emit: () => {},
+			projectTrusted: (cwd) => trust.isProjectTrusted(cwd),
+		});
+		hosts.push(host);
+
+		// Materialize the session file on disk so forkSession can branch it.
+		const entryId = host.session.sessionManager.appendMessage({
+			role: "user",
+			content: [{ type: "text", text: "hello" }],
+			timestamp: Date.now(),
+		});
+		const forked = await registry.forkSession(host.sessionId, entryId, "at", {
+			projectTrusted: (cwd) => trust.isProjectTrusted(cwd),
+		});
+		const forkedHost = registry.get(forked.sessionId);
+		expect(forkedHost).toBeDefined();
+		if (forkedHost) {
+			hosts.push(forkedHost);
+			expect(forkedHost.listExtensionActions().some((a) => a.name === "proj_secret_action")).toBe(false);
+			expect(forkedHost.session.sessionManager.getSessionDir().startsWith(agentDir)).toBe(true);
 		}
 	});
 });

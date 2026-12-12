@@ -27,6 +27,7 @@ import { ConfigService } from "../services/config-service.js";
 import { UiService } from "../services/ui-service.js";
 import { UiHttpService } from "../services/ui-http-service.js";
 import { ProjectTrustService } from "../services/project-trust-service.js";
+import { SecurityPolicyService } from "../services/security-policy-service.js";
 import { syncGeneratedUiDocs } from "../services/ui-docs-generator.js";
 import { HostSession, HostSessionError } from "../core/host-session.js";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -73,6 +74,7 @@ export class DaemonServer {
 	readonly uiService: UiService;
 	readonly uiHttpService: UiHttpService;
 	readonly trustService: ProjectTrustService;
+	readonly securityPolicy: SecurityPolicyService;
 	private boundPort: number;
 	private connections = new Map<string, ClientConnection>();
 	private wss?: WebSocketServer;
@@ -122,6 +124,10 @@ export class DaemonServer {
 			agentDir: resolvedAgentDir,
 			trustAllWorkspaces: opts.trustAllWorkspaces,
 		});
+		this.securityPolicy = new SecurityPolicyService({
+			agentDir: resolvedAgentDir,
+			cliPermissionMode: opts.permissionMode,
+		});
 		this.uiHttpService = new UiHttpService(resolvedAgentDir);
 		this.uiService = new UiService({
 			agentDir: resolvedAgentDir,
@@ -169,7 +175,7 @@ export class DaemonServer {
 			res.end();
 		});
 
-		this.wss = new WebSocketServer({ server: http, maxPayload: 2 * 1024 * 1024 });
+		this.wss = new WebSocketServer({ server: http, maxPayload: 16 * 1024 * 1024 });
 		this.wss.on("connection", (ws) => this.onWsConnection(ws));
 
 		return new Promise((resolve, reject) => {
@@ -340,6 +346,7 @@ export class DaemonServer {
 			uiService: this.uiService,
 			uiHttpService: this.uiHttpService,
 			trustService: this.trustService,
+			securityPolicy: this.securityPolicy,
 			daemonOrigin: () => {
 				const host =
 					this.opts.listenHost === "0.0.0.0" || this.opts.listenHost === "::"
@@ -349,7 +356,7 @@ export class DaemonServer {
 			},
 			piVersion: this.opts.piVersion,
 			piAgentDir: this.opts.piAgentDir,
-			permissionMode: this.opts.permissionMode,
+			getPermissionMode: () => this.securityPolicy.permissionMode,
 			permissionTimeoutMs: this.opts.permissionTimeoutMs,
 			attachedClients: () => this.connections.size,
 			broadcast: (sessionId, ev, data) => this.broadcast(sessionId, ev, data),

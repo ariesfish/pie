@@ -229,7 +229,14 @@ describe("createPermissionExtension", () => {
 			},
 			getAllTools: () => [],
 		};
-		(createPermissionExtension(makeGate().gate) as (pi: unknown) => void)(fakeApi);
+		const ext = createPermissionExtension(makeGate().gate);
+		if (typeof ext === "function") {
+			(ext as (pi: unknown) => void)(fakeApi);
+		} else {
+			expect(ext.hidden).toBe(true);
+			expect(ext.name).toBe("pie-permission-gate");
+			(ext.factory as (pi: unknown) => void)(fakeApi);
+		}
 		expect(registered).toEqual(["tool_call"]);
 	});
 });

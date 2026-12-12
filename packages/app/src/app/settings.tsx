@@ -13,6 +13,8 @@ import {
 	Pencil,
 	Plus,
 	RotateCw,
+	ShieldAlert,
+	ShieldCheck,
 	Star,
 	Trash2,
 	X,
@@ -23,6 +25,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
 import {
 	type CommandResult,
+	type DaemonSecurityStatus,
 	MODEL_PROVIDER_ID_PATTERN,
 	type ConfigFile,
 	ErrorCodes,
@@ -30,6 +33,7 @@ import {
 	type ModelCatalogItem,
 	type ModelProviderDraft,
 	type PackageInfo,
+	type PermissionPolicyMode,
 	type UiDiagnosticError,
 	type UiLayoutSummary,
 	type UiModSummary,
@@ -112,6 +116,9 @@ export default function SettingsScreen() {
 	const [packageSource, setPackageSource] = useState("");
 	const [packageScope, setPackageScope] = useState<"user" | "project">("user");
 	const [resources, setResources] = useState<LoadedResources | null>(null);
+	const [security, setSecurity] = useState<DaemonSecurityStatus | null>(null);
+	const [securityBusy, setSecurityBusy] = useState<string | null>(null);
+	const [securityNote, setSecurityNote] = useState<string | null>(null);
 	const [catalog, setCatalog] = useState<ModelCatalogItem[]>([]);
 	const [catalogLoaded, setCatalogLoaded] = useState(false);
 	const [showAdvanced, setShowAdvanced] = useState(false);
@@ -181,6 +188,19 @@ export default function SettingsScreen() {
 		}
 	}, [conn, sessionId, workspaceId]);
 
+	const loadSecurity = useCallback(async () => {
+		if (!conn) return;
+		try {
+			const res = await conn.request(
+				"daemon.security.get",
+				workspaceId ? { workspaceId } : {},
+			);
+			setSecurity(res);
+		} catch {
+			setSecurity(null);
+		}
+	}, [conn, workspaceId]);
+
 	const loadCatalog = useCallback(async () => {
 		if (!conn || !workspaceId) return;
 		try {
@@ -239,9 +259,10 @@ export default function SettingsScreen() {
 			}
 		} else {
 			void loadFile(FILE_FOR_TAB[tab]);
+			if (tab === "general") void loadSecurity();
 			if (tab === "models") void loadCatalog();
 		}
-	}, [conn, loadCatalog, loadPackages, loadResources, loadFile, tab, workspaceId]);
+	}, [conn, loadCatalog, loadPackages, loadResources, loadSecurity, loadFile, tab, workspaceId]);
 
 	const refreshModels = async () => {
 		await loadOverview();
@@ -447,6 +468,54 @@ export default function SettingsScreen() {
 		}
 	};
 
+	const setPermissionPolicy = async (nextMode: PermissionPolicyMode) => {
+		if (!conn || securityBusy !== null) return;
+		setSecurityBusy("policy");
+		setSecurityNote(null);
+		setError(null);
+		try {
+			const res = await conn.request("daemon.security.set", { permissionMode: nextMode });
+			setSecurity((prev) =>
+				prev
+					? {
+							...prev,
+							permissionMode: res.permissionMode,
+							persistedMode: res.persistedMode,
+							cliOverride: res.cliOverride,
+						}
+					: prev,
+			);
+			setSecurityNote(
+				t("security.policyUpdated", { mode: t(`security.policy.${res.permissionMode}`) }),
+			);
+		} catch {
+			setError(t("security.policyFailed"));
+		} finally {
+			setSecurityBusy(null);
+		}
+	};
+
+	const updateWorkspaceTrust = async (targetPath: string, trusted: boolean) => {
+		if (!conn || securityBusy !== null) return;
+		setSecurityBusy(`trust:${targetPath}`);
+		setSecurityNote(null);
+		setError(null);
+		try {
+			await conn.request("workspace.trust", { workspaceId: targetPath, trusted });
+			await loadSecurity();
+			await useWorkspaceStore.getState().checkTrust();
+			setSecurityNote(
+				trusted
+					? t("security.trustedNow", { path: targetPath })
+					: t("security.revoked", { path: targetPath }),
+			);
+		} catch (err) {
+			setError(errorMessage(err) ?? t("settings.saveFailed"));
+		} finally {
+			setSecurityBusy(null);
+		}
+	};
+
 	const options = TABS.map((value) => ({
 		value,
 		label: t(`settings.tab.${value}`),
@@ -578,6 +647,18 @@ export default function SettingsScreen() {
 										))
 									: null}
 							</View>
+						) : null}
+
+						{tab === "general" && security ? (
+							<SecurityGovernanceCard
+								t={t}
+								security={security}
+								busy={securityBusy}
+								note={securityNote}
+								density={density}
+								onSetPolicy={(mode) => void setPermissionPolicy(mode)}
+								onUpdateTrust={(targetPath, trusted) => void updateWorkspaceTrust(targetPath, trusted)}
+							/>
 						) : null}
 
 						{tab === "models" ? (
@@ -1351,6 +1432,140 @@ function configError(t: (key: string) => string, err: unknown): string {
 	if (code === ErrorCodes.configTooLarge) return t("settings.tooLarge");
 	if (code === ErrorCodes.configComments) return t("settings.commentsBlockForm");
 	return t("settings.saveFailed");
+}
+
+function SecurityGovernanceCard(props: {
+	t: ReturnType<typeof useTranslation>["t"];
+	security: DaemonSecurityStatus;
+	busy: string | null;
+	note: string | null;
+	density: typeof styles.dense | typeof styles.touch;
+	onSetPolicy: (mode: PermissionPolicyMode) => void;
+	onUpdateTrust: (path: string, trusted: boolean) => void;
+}) {
+	const { t, security, busy, note, density, onSetPolicy, onUpdateTrust } = props;
+	const { theme } = useUnistyles();
+	const policyOptions: Array<{ value: PermissionPolicyMode; label: string; disabled?: boolean }> = [
+		{ value: "off", label: t("security.policy.off"), disabled: busy !== null ? true : undefined },
+		{
+			value: "annotations",
+			label: t("security.policy.annotations"),
+			disabled: busy !== null ? true : undefined,
+		},
+		{ value: "ask", label: t("security.policy.ask"), disabled: busy !== null ? true : undefined },
+	];
+
+	const currentUntrusted =
+		!security.trustAllWorkspaces &&
+		security.currentWorkspace &&
+		!security.currentWorkspace.trusted
+			? security.currentWorkspace
+			: null;
+
+	return (
+		<View style={styles.workbenchCard} testID="settings-security-section">
+			<Text style={styles.sectionTitle}>{t("security.title")}</Text>
+			{note ? <Text style={styles.hint}>{note}</Text> : null}
+
+			<Text style={styles.summaryTitle}>{t("security.permissionPolicy")}</Text>
+			<View testID="settings-permission-policy">
+				<SegmentedControl
+					options={policyOptions}
+					value={security.permissionMode}
+					onValueChange={(next) => onSetPolicy(next as PermissionPolicyMode)}
+				/>
+			</View>
+			<Text style={styles.hint}>{t(`security.policyHint.${security.permissionMode}`)}</Text>
+			{security.cliOverride ? (
+				<Text style={styles.warning} testID="settings-cli-override-hint">
+					{t("security.cliOverrideHint", {
+						saved: t(`security.policy.${security.persistedMode}`),
+					})}
+				</Text>
+			) : null}
+
+			{security.trustAllWorkspaces ? (
+				<Text style={styles.warning}>{t("security.trustAllHint")}</Text>
+			) : null}
+
+			{currentUntrusted ? (
+				<View style={styles.packageRow} testID="settings-current-untrusted">
+					<ShieldAlert size={14} color={theme.colors.statusWarning} strokeWidth={1.75} />
+					<View style={styles.packageMain}>
+						<Text style={styles.packageSource} numberOfLines={1}>
+							{t("security.currentWorkspace")}: {currentUntrusted.path}
+						</Text>
+						<Text style={styles.packageMeta}>
+							{t("security.currentSafeMode", {
+								reasons: currentUntrusted.reasons
+									.map((reason) => t(`trust.reason.${reason}` as never))
+									.join(" · "),
+							})}
+						</Text>
+					</View>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={t("trust.trustWorkspace")}
+						testID="settings-trust-current"
+						disabled={busy !== null}
+						onPress={() => onUpdateTrust(currentUntrusted.path, true)}
+						style={[styles.secondaryAction, density]}
+					>
+						<Text style={styles.secondaryActionText}>
+							{busy === `trust:${currentUntrusted.path}`
+								? t("trust.trusting")
+								: t("trust.trustWorkspace")}
+						</Text>
+					</Pressable>
+				</View>
+			) : null}
+
+			<Text style={styles.summaryTitle}>{t("security.trustedWorkspaces")}</Text>
+			{security.trustedWorkspaces.length === 0 ? (
+				<Text style={styles.hint} testID="settings-trusted-empty">
+					{t("security.noTrustedWorkspaces")}
+				</Text>
+			) : (
+				security.trustedWorkspaces.map((entry, idx) => (
+					<View
+						key={entry.path}
+						style={styles.packageRow}
+						testID={`settings-trusted-row-${idx}`}
+					>
+						<ShieldCheck size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+						<View style={styles.packageMain}>
+							<Text style={styles.mono} numberOfLines={1}>
+								{entry.path}
+							</Text>
+							<Text style={styles.packageMeta}>
+								{!entry.exists
+									? t("security.missingPath")
+									: entry.reasons.length > 0
+										? entry.reasons
+												.map((reason) => t(`trust.reason.${reason}` as never))
+												.join(" · ")
+										: "—"}
+							</Text>
+						</View>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={`${t("security.revoke")} ${entry.path}`}
+							testID={`settings-trust-revoke-${idx}`}
+							disabled={busy !== null}
+							onPress={() => onUpdateTrust(entry.path, false)}
+							style={[styles.secondaryAction, density]}
+						>
+							<Text style={styles.secondaryActionText}>
+								{busy === `trust:${entry.path}`
+									? t("security.revoking")
+									: t("security.revoke")}
+							</Text>
+						</Pressable>
+					</View>
+				))
+			)}
+		</View>
+	);
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

@@ -13,6 +13,7 @@ import { SplitContainer } from "@/components/layout/split-container";
 import { WorkspaceHeaderBar } from "@/components/layout/workspace-header-bar";
 import { ChangesPanel } from "@/components/panels/changes-panel";
 import { FilesPanel } from "@/components/panels/files-panel";
+import { WidgetsPanel } from "@/components/widgets/widget-view";
 import { registerBuiltinBlocks, type BuiltinBlockProps } from "@/panels/panel-registry";
 
 const flexStyle = { flex: 1, minWidth: 0, minHeight: 0 } as const;
@@ -75,6 +76,10 @@ function ExplorerActivityBlock(_props: BuiltinBlockProps) {
 	return <ExplorerPane mode="activity" />;
 }
 
+function WidgetsBlock(_props: BuiltinBlockProps) {
+	return <WidgetsPanel />;
+}
+
 registerBuiltinBlocks({
 	sidebar: SidebarBlock,
 	workspace_header: WorkspaceHeaderBlock,
@@ -88,4 +93,5 @@ registerBuiltinBlocks({
 	explorer_resources: ExplorerResourcesBlock,
 	explorer_usage: ExplorerUsageBlock,
 	explorer_activity: ExplorerActivityBlock,
+	widgets: WidgetsBlock,
 });

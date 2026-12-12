@@ -35,6 +35,7 @@ export const BUILTIN_BLOCK_KINDS = [
 	"explorer_resources",
 	"explorer_usage",
 	"explorer_activity",
+	"widgets",
 ] as const;
 
 export type BuiltinBlockKind = (typeof BUILTIN_BLOCK_KINDS)[number];
@@ -924,4 +925,16 @@ export function hasVisibleSidebar(
 	interaction: DesktopLayoutInteractionState,
 ): boolean {
 	return hasVisibleBuiltinBlock(layout, interaction, ["sidebar"]);
+}
+
+/**
+ * True when the active desktop layout currently renders a surface that displays
+ * extension widgets (`session`, `split_workspace`, or `widgets`). When false,
+ * `HostSystemOverlay` renders a fallback widget dock so live widgets stay visible.
+ */
+export function hasVisibleWidgetSurface(
+	layout: DesktopLayoutDocument,
+	interaction: DesktopLayoutInteractionState,
+): boolean {
+	return hasVisibleBuiltinBlock(layout, interaction, ["session", "split_workspace", "widgets"]);
 }

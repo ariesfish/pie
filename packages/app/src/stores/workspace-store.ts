@@ -134,11 +134,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 	dismissTrustBanner: () => set({ trustDismissed: true }),
 
 	applyTrustChanged: (payload) => {
-		if (payload.workspaceId !== get().workspaceId) return;
+		const current = get().workspaceId;
+		if (!current) return;
+		const norm = (p: string) => p.replace(/^\/private\//, "/");
+		if (payload.workspaceId !== current && norm(payload.workspaceId) !== norm(current)) {
+			return;
+		}
 		set({
 			trusted: payload.trusted,
 			pendingTrustReasons: payload.pendingTrustReasons,
-			...(payload.trusted ? { trustDismissed: false } : {}),
+			trustDismissed: false,
 		});
 	},
 

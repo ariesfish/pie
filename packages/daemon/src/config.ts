@@ -14,6 +14,8 @@ export interface DaemonConfig {
 	servePage: boolean;
 	/** Permission card policy: "off" (default, Pi TUI parity) | "annotations" | "ask". */
 	permissionMode: "off" | "annotations" | "ask";
+	/** True when `--permission` was explicitly provided on the CLI (overrides persisted policy.json). */
+	permissionModeExplicit: boolean;
 	/** Permission card timeout ms. Default: 10 minutes. */
 	permissionTimeoutMs?: number;
 	/** Explicit opt-in for CI/automation: auto-trust project-level extensions and `.pi/pie/` UI. */
@@ -26,6 +28,7 @@ export function parseDaemonConfig(argv: string[]): DaemonConfig {
 		listenPort: 8760,
 		servePage: true,
 		permissionMode: "off",
+		permissionModeExplicit: false,
 		trustAllWorkspaces: false,
 	};
 	for (let i = 0; i < argv.length; i++) {
@@ -63,6 +66,7 @@ export function parseDaemonConfig(argv: string[]): DaemonConfig {
 					throw usageError(`--permission expects off|annotations|ask, got ${String(value)}`);
 				}
 				config.permissionMode = value;
+				config.permissionModeExplicit = true;
 				break;
 			}
 			case "--permission-timeout-ms": {

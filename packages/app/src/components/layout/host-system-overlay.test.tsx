@@ -13,6 +13,10 @@ import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { HostSystemOverlay } from "./host-system-overlay";
 
+vi.mock("@/components/markdown/renderer", () => ({
+	MarkdownRenderer: ({ text }: { text: string }) => React.createElement("span", null, text),
+}));
+
 vi.mock("react-native-reanimated", async () => {
 	const { View } = await import("react-native");
 	return {
@@ -255,5 +259,67 @@ describe("HostSystemOverlay", () => {
 			trusted: true,
 		});
 		expect(screen.queryByTestId("project-trust-banner")).toBeNull();
+	});
+
+	it("renders host-widget-dock only when desktop layout omits both chat and widgets blocks", () => {
+		resetStores();
+		useConnectionStore.setState({
+			sessionId: "s-1",
+			widgets: {
+				"s-1:sync": { sessionId: "s-1", key: "sync", lines: ["50% Syncing"] },
+			},
+		});
+
+		// On coding (has split_workspace), host-widget-dock stays hidden to avoid duplicates.
+		const { rerender } = renderOverlay();
+		expect(screen.queryByTestId("host-widget-dock")).toBeNull();
+
+		// On chatless layout with no widgets block -> host-widget-dock renders!
+		const chatless: DesktopLayoutDocument = {
+			version: 1,
+			id: "mod-only-w",
+			name: "Mod Only",
+			root: {
+				type: "block",
+				id: "only_mod",
+				content: { mod: "media-preview" },
+			},
+		};
+		act(() => {
+			useDesktopLayoutStore.getState().registerLayouts([chatless]);
+			useDesktopLayoutStore.getState().runCommand("layout.switch", { name: "mod-only-w" });
+		});
+		rerender(
+			<ToastProvider>
+				<HostSystemOverlay />
+			</ToastProvider>,
+		);
+		expect(screen.getByTestId("host-widget-dock")).toBeTruthy();
+		expect(screen.getByTestId("ext-widget-sync")).toBeTruthy();
+
+		// When layout explicitly mounts a built-in "widgets" block -> host-widget-dock hides again!
+		const withWidgetsBlock: DesktopLayoutDocument = {
+			version: 1,
+			id: "with-widgets",
+			name: "With Widgets",
+			root: {
+				type: "row",
+				id: "root",
+				children: [
+					{ type: "block", id: "media", size: { weight: 1 }, content: { mod: "media-preview" } },
+					{ type: "block", id: "w", size: { px: 280 }, content: { builtin: "widgets" } },
+				],
+			},
+		};
+		act(() => {
+			useDesktopLayoutStore.getState().registerLayouts([withWidgetsBlock]);
+			useDesktopLayoutStore.getState().runCommand("layout.switch", { name: "with-widgets" });
+		});
+		rerender(
+			<ToastProvider>
+				<HostSystemOverlay />
+			</ToastProvider>,
+		);
+		expect(screen.queryByTestId("host-widget-dock")).toBeNull();
 	});
 });

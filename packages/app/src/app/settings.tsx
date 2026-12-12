@@ -3,8 +3,21 @@
 // Extensions drive Pi's package manager. MCP is intentionally not a core tab.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { ArrowLeft, Package, Pencil, Plus, RotateCw, Star, Trash2, X } from "lucide-react-native";
-import { useRouter } from "expo-router";
+import {
+	AlertTriangle,
+	ArrowLeft,
+	Blocks,
+	Copy,
+	Package,
+	PanelsTopLeft,
+	Pencil,
+	Plus,
+	RotateCw,
+	Star,
+	Trash2,
+	X,
+} from "lucide-react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
@@ -17,10 +30,14 @@ import {
 	type ModelCatalogItem,
 	type ModelProviderDraft,
 	type PackageInfo,
+	type UiDiagnosticError,
+	type UiLayoutSummary,
+	type UiModSummary,
 } from "@pie/protocol";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useConnectionStore } from "@/stores/connection-store";
+import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
@@ -51,14 +68,29 @@ export default function SettingsScreen() {
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
 	const router = useRouter();
+	const routeParams = useLocalSearchParams<{ tab?: string }>();
 	const conn = useConnectionStore((s) => s.conn);
 	const sessionId = useConnectionStore((s) => s.sessionId);
 	const workspaceId = useWorkspaceStore((s) => s.workspaceId);
+	const layoutSummaries = useDesktopLayoutStore((s) => s.layoutSummaries);
+	const activeLayoutId = useDesktopLayoutStore((s) => s.activeLayoutId);
+	const workspaceDefaultLayoutId = useDesktopLayoutStore((s) => s.workspaceDefaultLayoutId);
+	const mods = useDesktopLayoutStore((s) => s.mods);
+	const diagnostics = useDesktopLayoutStore((s) => s.diagnostics);
 	const compact = useIsCompactFormFactor();
 	const density = compact ? styles.touch : styles.dense;
 	const buttonSize = compact ? "md" : "sm";
 
-	const [tab, setTab] = useState<SettingsTab>("general");
+	const initialTab: SettingsTab =
+		routeParams.tab === "models" || routeParams.tab === "extensions"
+			? routeParams.tab
+			: "general";
+	const [tab, setTab] = useState<SettingsTab>(initialTab);
+	const [workbenchNote, setWorkbenchNote] = useState<string | null>(null);
+	const [workbenchBusy, setWorkbenchBusy] = useState<string | null>(null);
+	const [cloneSourceId, setCloneSourceId] = useState<string | null>(null);
+	const [cloneTargetId, setCloneTargetId] = useState("");
+	const [cloneScope, setCloneScope] = useState<"global" | "project">("global");
 	const [overview, setOverview] = useState<ConfigOverview | null>(null);
 	const [content, setContent] = useState("");
 	const [revision, setRevision] = useState("");
@@ -200,11 +232,16 @@ export default function SettingsScreen() {
 		if (tab === "extensions") {
 			void loadPackages();
 			void loadResources();
+			if (workspaceId) {
+				void useDesktopLayoutStore.getState().syncFromDaemon(conn, workspaceId, {
+					preserveActive: true,
+				});
+			}
 		} else {
 			void loadFile(FILE_FOR_TAB[tab]);
 			if (tab === "models") void loadCatalog();
 		}
-	}, [conn, loadCatalog, loadPackages, loadResources, loadFile, tab]);
+	}, [conn, loadCatalog, loadPackages, loadResources, loadFile, tab, workspaceId]);
 
 	const refreshModels = async () => {
 		await loadOverview();
@@ -367,6 +404,49 @@ export default function SettingsScreen() {
 		}
 	};
 
+	const useWorkbenchLayout = async (layoutId: string) => {
+		if (!conn) return;
+		setWorkbenchBusy(`use:${layoutId}`);
+		setWorkbenchNote(null);
+		try {
+			await useDesktopLayoutStore.getState().switchAndBindLayout(conn, layoutId);
+		} finally {
+			setWorkbenchBusy(null);
+		}
+	};
+
+	const cloneWorkbenchLayout = async () => {
+		if (!conn || !cloneSourceId || !cloneTargetId.trim()) return;
+		const target = cloneTargetId.trim();
+		setWorkbenchBusy(`clone:${cloneSourceId}`);
+		setWorkbenchNote(null);
+		setError(null);
+		try {
+			await conn.request("ui.layouts.clone", {
+				...(workspaceId ? { workspaceId } : {}),
+				sourceId: cloneSourceId,
+				as: target,
+				scope: cloneScope,
+			});
+			if (workspaceId) {
+				await useDesktopLayoutStore.getState().syncFromDaemon(conn, workspaceId, {
+					preserveActive: true,
+				});
+			}
+			setCloneSourceId(null);
+			setCloneTargetId("");
+			setWorkbenchNote(t("layout.cloneCreated", { id: target }));
+		} catch (err) {
+			setError(
+				t("layout.cloneFailed", {
+					reason: errorMessage(err) ?? errorCode(err) ?? "error",
+				}),
+			);
+		} finally {
+			setWorkbenchBusy(null);
+		}
+	};
+
 	const options = TABS.map((value) => ({
 		value,
 		label: t(`settings.tab.${value}`),
@@ -445,6 +525,29 @@ export default function SettingsScreen() {
 						onInstall={() => void installPackage()}
 						onRemove={(pkg) => void removePackage(pkg)}
 						onOpenSession={() => router.push("/sessions")}
+						layouts={layoutSummaries}
+						activeLayoutId={activeLayoutId}
+						defaultLayoutId={workspaceDefaultLayoutId}
+						mods={mods}
+						diagnostics={diagnostics}
+						workbenchBusy={workbenchBusy}
+						workbenchNote={workbenchNote}
+						cloneSourceId={cloneSourceId}
+						cloneTargetId={cloneTargetId}
+						cloneScope={cloneScope}
+						onUseLayout={(id) => void useWorkbenchLayout(id)}
+						onStartClone={(id) => {
+							setCloneSourceId(id);
+							setCloneTargetId(`${id}-custom`);
+							setCloneScope(workspaceId ? "project" : "global");
+						}}
+						onCancelClone={() => {
+							setCloneSourceId(null);
+							setCloneTargetId("");
+						}}
+						onCloneTargetChange={setCloneTargetId}
+						onCloneScopeChange={setCloneScope}
+						onConfirmClone={() => void cloneWorkbenchLayout()}
 						compact={compact}
 						buttonSize={buttonSize}
 					/>
@@ -932,6 +1035,22 @@ function ExtensionsPanel({
 	onInstall,
 	onRemove,
 	onOpenSession,
+	layouts,
+	activeLayoutId,
+	defaultLayoutId,
+	mods,
+	diagnostics,
+	workbenchBusy,
+	workbenchNote,
+	cloneSourceId,
+	cloneTargetId,
+	cloneScope,
+	onUseLayout,
+	onStartClone,
+	onCancelClone,
+	onCloneTargetChange,
+	onCloneScopeChange,
+	onConfirmClone,
 	compact,
 	buttonSize,
 }: {
@@ -948,6 +1067,22 @@ function ExtensionsPanel({
 	onInstall: () => void;
 	onRemove: (pkg: PackageInfo) => void;
 	onOpenSession: () => void;
+	layouts: UiLayoutSummary[];
+	activeLayoutId: string;
+	defaultLayoutId: string;
+	mods: UiModSummary[];
+	diagnostics: UiDiagnosticError[];
+	workbenchBusy: string | null;
+	workbenchNote: string | null;
+	cloneSourceId: string | null;
+	cloneTargetId: string;
+	cloneScope: "global" | "project";
+	onUseLayout: (id: string) => void;
+	onStartClone: (id: string) => void;
+	onCancelClone: () => void;
+	onCloneTargetChange: (value: string) => void;
+	onCloneScopeChange: (value: "global" | "project") => void;
+	onConfirmClone: () => void;
 	compact: boolean;
 	buttonSize: "sm" | "md";
 }) {
@@ -1021,6 +1156,163 @@ function ExtensionsPanel({
 				>
 					{t("settings.install")}
 				</Button>
+			</View>
+
+			<View style={styles.workbenchCard} testID="settings-workbench-section">
+				<Text style={styles.sectionTitle}>{t("layout.workbenchTitle")}</Text>
+				{workbenchNote ? <Text style={styles.hint}>{workbenchNote}</Text> : null}
+
+				<Text style={styles.summaryTitle}>{t("layout.workbenchLayouts")}</Text>
+				{layouts.map((item) => {
+					const isActive = item.id === activeLayoutId;
+					const isDefault = item.id === defaultLayoutId;
+					return (
+						<View key={item.id} style={styles.packageRow} testID={`settings-layout-${item.id}`}>
+							<PanelsTopLeft size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+							<View style={styles.packageMain}>
+								<Text style={styles.packageSource} numberOfLines={1}>
+									{item.name}
+								</Text>
+								<Text style={styles.packageMeta}>
+									{item.id} · {t(`layout.tier.${item.tier}`)}
+									{isActive ? ` · ${t("layout.activeBadge")}` : ""}
+									{isDefault ? ` · ${t("settings.defaultBadge")}` : ""}
+								</Text>
+								{item.error ? (
+									<Text style={styles.error} numberOfLines={2}>
+										{item.error}
+									</Text>
+								) : null}
+							</View>
+							{!isActive ? (
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel={t("layout.switchTo", { name: item.name })}
+									testID={`settings-use-layout-${item.id}`}
+									disabled={workbenchBusy !== null}
+									onPress={() => onUseLayout(item.id)}
+									style={[styles.secondaryAction, density]}
+								>
+									<Text style={styles.secondaryActionText}>{t("layout.useLayout")}</Text>
+								</Pressable>
+							) : null}
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel={`${t("layout.cloneLayout")} ${item.name}`}
+								testID={`settings-clone-layout-${item.id}`}
+								disabled={workbenchBusy !== null}
+								onPress={() => onStartClone(item.id)}
+								style={[styles.iconButton, density]}
+								hitSlop={8}
+							>
+								<Copy size={13} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+							</Pressable>
+						</View>
+					);
+				})}
+
+				{cloneSourceId ? (
+					<View style={styles.form} testID="settings-clone-form">
+						<Text style={styles.formSection}>
+							{t("layout.cloneLayout")}: {cloneSourceId}
+						</Text>
+						<SegmentedControl
+							options={[
+								{ value: "global", label: t("layout.tier.global") },
+								{
+									value: "project",
+									label: t("layout.tier.project"),
+									disabled: !workspaceId ? true : undefined,
+								},
+							]}
+							value={cloneScope}
+							onValueChange={(next) => onCloneScopeChange(next as "global" | "project")}
+						/>
+						<View style={styles.installRow}>
+							<TextInput
+								value={cloneTargetId}
+								onChangeText={onCloneTargetChange}
+								placeholder={t("layout.clonePlaceholder")}
+								accessibilityLabel={t("layout.clonePlaceholder")}
+								testID="settings-clone-input"
+								autoCapitalize="none"
+								autoCorrect={false}
+								style={[styles.installInput, density]}
+							/>
+							<Button
+								variant="outline"
+								hitSlop={10}
+								size={buttonSize}
+								style={styles.buttonShape}
+								disabled={!cloneTargetId.trim() || workbenchBusy !== null}
+								loading={workbenchBusy === `clone:${cloneSourceId}`}
+								onPress={onConfirmClone}
+							>
+								{t("layout.cloneConfirm")}
+							</Button>
+							<Button
+								variant="ghost"
+								hitSlop={10}
+								size={buttonSize}
+								style={styles.buttonShape}
+								disabled={workbenchBusy !== null}
+								onPress={onCancelClone}
+							>
+								{t("common.cancel")}
+							</Button>
+						</View>
+					</View>
+				) : null}
+
+				<Text style={styles.summaryTitle}>{t("layout.workbenchMods")}</Text>
+				{mods.length === 0 ? (
+					<Text style={styles.hint}>{t("layout.noMods")}</Text>
+				) : (
+					mods.map((mod) => (
+						<View key={mod.id} style={styles.packageRow} testID={`settings-mod-${mod.id}`}>
+							<Blocks size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+							<View style={styles.packageMain}>
+								<Text style={styles.packageSource} numberOfLines={1}>
+									{mod.name}
+								</Text>
+								<Text style={styles.packageMeta}>
+									{mod.id} · {t(`layout.tier.${mod.tier}`)} ·{" "}
+									{mod.permissions.length > 0
+										? t("layout.modPermissions", { list: mod.permissions.join(", ") })
+										: t("layout.modNoPermissions")}
+									{mod.networkAllowlist.length > 0
+										? ` · ${t("layout.modAllowlistCount", { count: mod.networkAllowlist.length })}`
+										: ""}
+								</Text>
+								{mod.error ? (
+									<Text style={styles.error} numberOfLines={2}>
+										{mod.error}
+									</Text>
+								) : null}
+							</View>
+						</View>
+					))
+				)}
+
+				{diagnostics.length > 0 ? (
+					<View style={styles.diagnosticBox} testID="settings-workbench-diagnostics">
+						<View style={styles.diagnosticHead}>
+							<AlertTriangle size={14} color={theme.colors.destructive} strokeWidth={1.5} />
+							<Text style={styles.error}>{t("layout.workbenchDiagnostics")}</Text>
+						</View>
+						{diagnostics.map((diag, idx) => (
+							<View key={`${diag.kind}:${diag.id}:${idx}`} style={styles.diagnosticItem}>
+								<Text style={styles.diagnosticTitle}>
+									{diag.kind} · {diag.id} ({t(`layout.tier.${diag.tier}`)})
+								</Text>
+								<Text style={styles.error}>{diag.message}</Text>
+								<Text style={styles.mono} numberOfLines={1}>
+									{diag.path}
+								</Text>
+							</View>
+						))}
+					</View>
+				) : null}
 			</View>
 
 			<Text style={styles.sectionTitle}>{t("settings.loadedTitle")}</Text>
@@ -1263,4 +1555,47 @@ const styles = StyleSheet.create((theme) => ({
 	loadedBox: { gap: theme.spacing[0.5] },
 	loadedLine: { color: theme.colors.foreground, fontSize: theme.fontSize.base },
 	loadedItem: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.base },
+	workbenchCard: {
+		gap: theme.spacing[2],
+		padding: theme.spacing[3],
+		borderWidth: theme.borderWidth[1],
+		borderColor: theme.colors.border,
+		borderRadius: theme.borderRadius.lg,
+		backgroundColor: theme.colors.surface0,
+	},
+	secondaryAction: {
+		paddingHorizontal: theme.spacing[2],
+		borderWidth: theme.borderWidth[1],
+		borderColor: theme.colors.borderAccent,
+		borderRadius: theme.borderRadius.md,
+		backgroundColor: theme.colors.surface0,
+		alignItems: "center",
+		justifyContent: "center",
+	},
+	secondaryActionText: {
+		color: theme.colors.foreground,
+		fontSize: theme.fontSize.sm,
+		fontWeight: theme.fontWeight.medium,
+	},
+	diagnosticBox: {
+		gap: theme.spacing[1.5],
+		padding: theme.spacing[2],
+		borderRadius: theme.borderRadius.md,
+		borderWidth: theme.borderWidth[1],
+		borderColor: theme.colors.destructive,
+		backgroundColor: theme.colors.statusDangerSoft,
+	},
+	diagnosticHead: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: theme.spacing[1.5],
+	},
+	diagnosticItem: {
+		gap: 2,
+	},
+	diagnosticTitle: {
+		color: theme.colors.foreground,
+		fontSize: theme.fontSize.sm,
+		fontWeight: theme.fontWeight.medium,
+	},
 }));

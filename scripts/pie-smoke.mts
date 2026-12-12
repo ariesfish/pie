@@ -445,10 +445,22 @@ try {
       return { content: [{ type: "text", text: "pong:" + (params.msg || "") }], details: { pong: params.msg } };
     },
   });
+  pi.registerTool({
+    name: "smoke_confirm",
+    label: "Smoke Confirm",
+    description: "Deterministic action requesting a blocking ext dialog",
+    parameters: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    async execute(_id, _params, _signal, _onUpdate, ctx) {
+      const ok = await ctx.ui.confirm("Smoke confirm", "Approve test?");
+      return { content: [{ type: "text", text: ok ? "confirmed" : "declined" }], details: { confirmed: ok } };
+    },
+  });
 }\n`,
 		"utf8",
 	);
 	const actionSess = await request("session.create", { workspaceId: workspace });
+	await request("session.attach", { sessionId: actionSess.sessionId });
 	const actList = await request("ext.action.list", { sessionId: actionSess.sessionId });
 	if (!actList.actions.some((a: any) => a.name === "smoke_ping")) {
 		throw new Error("ext.action.list missing smoke_ping");
@@ -462,6 +474,130 @@ try {
 		throw new Error(`unexpected ext.action.invoke details: ${JSON.stringify(actRes.details)}`);
 	}
 	ok("ext.action.list + ext.action.invoke", `action=smoke_ping pong=${actRes.details.pong}`);
+
+	// --- Blocking Extension Dialog + settled broadcast (feature-workbench-hardening/T-001) ---
+	const confirmPromise = request("ext.action.invoke", {
+		sessionId: actionSess.sessionId,
+		action: "smoke_confirm",
+		args: {},
+	});
+	let dlgEvent: any = null;
+	for (let i = 0; i < 40 && !dlgEvent; i++) {
+		dlgEvent = events.find(
+			(e) => e.ev === "session.ext.dialog" && e.data?.sessionId === actionSess.sessionId,
+		);
+		if (!dlgEvent) await new Promise((r) => setTimeout(r, 50));
+	}
+	if (!dlgEvent?.data?.requestId) {
+		throw new Error("expected session.ext.dialog from smoke_confirm");
+	}
+	await request("ext.dialog.respond", {
+		requestId: dlgEvent.data.requestId,
+		confirmed: true,
+	});
+	const confirmRes = await confirmPromise;
+	let settledDlg: any = null;
+	for (let i = 0; i < 20 && !settledDlg; i++) {
+		settledDlg = events.find(
+			(e) =>
+				e.ev === "session.ext.dialog.settled" &&
+				e.data?.requestId === dlgEvent.data.requestId &&
+				e.data?.source === "user",
+		);
+		if (!settledDlg) await new Promise((r) => setTimeout(r, 50));
+	}
+	if (!confirmRes.details?.confirmed || !settledDlg) {
+		throw new Error(
+			`unexpected confirm/settled: ${JSON.stringify({ confirmRes, settledDlg })}`,
+		);
+	}
+	ok(
+		"session.ext.dialog + ext.dialog.respond + session.ext.dialog.settled",
+		`requestId=${dlgEvent.data.requestId} confirmed=true`,
+	);
+
+	// --- Shipped sample extension one-click install (feature-workbench-hardening/T-003) ---
+	const sampleInstall = await request("ui.sampleExtension.install", {
+		workspaceId: workspace,
+		id: "assistant-todos",
+	});
+	if (sampleInstall.id !== "assistant-todos" || sampleInstall.reloadedSessions < 1) {
+		throw new Error(`unexpected sample install result: ${JSON.stringify(sampleInstall)}`);
+	}
+	const todoRes = await request("ext.action.invoke", {
+		sessionId: actionSess.sessionId,
+		action: "assistant_todos_list",
+		args: {},
+	});
+	if (!Array.isArray(todoRes.details?.items) || todoRes.details.items.length === 0) {
+		throw new Error(`expected assistant_todos_list items after sample install: ${JSON.stringify(todoRes)}`);
+	}
+	ok(
+		"ui.sampleExtension.install + session reload + assistant_todos_list",
+		`reloaded=${sampleInstall.reloadedSessions} items=${todoRes.details.items.length}`,
+	);
+
+	// --- Project Trust gating (feature-workbench-hardening/T-004) --------------------
+	const untrustedWs = join(dir, "untrusted-workspace");
+	mkdirSync(join(untrustedWs, ".pi", "extensions"), { recursive: true });
+	mkdirSync(join(untrustedWs, ".pi", "pie", "layouts"), { recursive: true });
+	writeFileSync(
+		join(untrustedWs, ".pi", "extensions", "untrusted-ext.js"),
+		`export default function (pi) {
+  pi.registerTool({
+    name: "untrusted_ping",
+    label: "Untrusted Ping",
+    description: "Only available after explicit workspace trust",
+    parameters: { type: "object", properties: {} },
+    async execute() { return { content: [{ type: "text", text: "trusted" }], details: { trusted: true } }; },
+  });
+}\n`,
+		"utf8",
+	);
+	writeFileSync(
+		join(untrustedWs, ".pi", "pie", "layouts", "untrusted-desk.json"),
+		JSON.stringify({
+			version: 1,
+			id: "untrusted-desk",
+			name: "Untrusted Desk",
+			root: { type: "block", id: "main", content: { builtin: "session" } },
+		}),
+		"utf8",
+	);
+	const untrustedOpen = await request("workspace.open", { path: untrustedWs });
+	if (
+		untrustedOpen.trusted !== false ||
+		!untrustedOpen.pendingTrustReasons?.includes("project_extensions") ||
+		!untrustedOpen.pendingTrustReasons?.includes("project_layouts")
+	) {
+		throw new Error(`expected untrusted workspace.open: ${JSON.stringify(untrustedOpen)}`);
+	}
+	const gatedLayouts = await request("ui.layouts.list", { workspaceId: untrustedWs });
+	if (gatedLayouts.layouts.some((l: any) => l.id === "untrusted-desk")) {
+		throw new Error("expected untrusted-desk layout to be withheld prior to workspace.trust");
+	}
+	const untrustedSess = await request("session.create", { workspaceId: untrustedWs });
+	const gatedActions = await request("ext.action.list", { sessionId: untrustedSess.sessionId });
+	if (gatedActions.actions.some((a: any) => a.name === "untrusted_ping")) {
+		throw new Error("expected untrusted_ping action to be withheld prior to workspace.trust");
+	}
+	const trustedRes = await request("workspace.trust", { workspaceId: untrustedWs, trusted: true });
+	if (!trustedRes.trusted || trustedRes.reloadedSessions < 1) {
+		throw new Error(`expected workspace.trust unlock: ${JSON.stringify(trustedRes)}`);
+	}
+	const unlockedLayouts = await request("ui.layouts.list", { workspaceId: untrustedWs });
+	if (!unlockedLayouts.layouts.some((l: any) => l.id === "untrusted-desk")) {
+		throw new Error("expected untrusted-desk layout after workspace.trust");
+	}
+	const unlockedPing = await request("ext.action.invoke", {
+		sessionId: untrustedSess.sessionId,
+		action: "untrusted_ping",
+		args: {},
+	});
+	if (!unlockedPing.details?.trusted) {
+		throw new Error(`expected untrusted_ping after trust: ${JSON.stringify(unlockedPing)}`);
+	}
+	ok("workspace.trust gating + live unlock", `reloaded=${trustedRes.reloadedSessions}`);
 
 	ws.close();
 	await server.stop();

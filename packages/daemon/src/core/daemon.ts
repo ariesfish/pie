@@ -64,6 +64,7 @@ export class SessionRegistry {
 		emit?: HostSessionOptions["emit"];
 		permissionMode?: HostSessionOptions["permissionMode"];
 		permissionTimeoutMs?: number;
+		projectTrusted?: HostSessionOptions["projectTrusted"];
 	}): Promise<HostSession> {
 		if (opts.cwd) this.rememberWorkspace(opts.cwd);
 		this.currentEmit = opts.emit ?? this.currentEmit;
@@ -76,6 +77,7 @@ export class SessionRegistry {
 			emit: (ev) => opts.emit?.(ev),
 			permissionMode: opts.permissionMode,
 			permissionTimeoutMs: opts.permissionTimeoutMs,
+			projectTrusted: opts.projectTrusted,
 		});
 		this.sessions.set(host.sessionId, host);
 		return host;

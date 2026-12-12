@@ -20,6 +20,7 @@ import { isWeb } from "@/constants/platform";
 import { ToastProvider } from "@/contexts/toast-context";
 import { DiffDocumentWorkspaceCacheProvider } from "@/git/diff-document/workspace-cache";
 import { DesktopLayoutRenderer } from "@/layout/desktop-layout-renderer";
+import { HostSystemOverlay } from "@/components/layout/host-system-overlay";
 import { useConnectionStore } from "@/stores/connection-store";
 import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { useSessionListStore } from "@/stores/session-list-store";
@@ -57,6 +58,7 @@ export default function WorkspaceScreen() {
 			activeStack: legacy.explorerMode ? { inspector_stack: legacy.explorerMode } : {},
 		});
 		if (conn) {
+			void useWorkspaceStore.getState().checkTrust();
 			void useDesktopLayoutStore.getState().syncFromDaemon(conn, routeWorkspaceId);
 		}
 	}, [routeWorkspaceId, conn]);
@@ -110,6 +112,7 @@ export default function WorkspaceScreen() {
 				) : (
 					<DesktopLayoutRenderer />
 				)}
+				<HostSystemOverlay />
 			</DiffDocumentWorkspaceCacheProvider>
 		</ToastProvider>
 	);

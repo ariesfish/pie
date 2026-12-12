@@ -33,6 +33,8 @@ export function Composer() {
 	const sendPrompt = useConnectionStore((s) => s.sendPrompt);
 	const abortRun = useConnectionStore((s) => s.abortRun);
 	const clearError = useConnectionStore((s) => s.clearError);
+	const pendingEditorText = useConnectionStore((s) => s.pendingEditorText);
+	const clearPendingEditorText = useConnectionStore((s) => s.clearPendingEditorText);
 
 	const inputRef = useRef<TextInputInstance | null>(null);
 	const submitRef = useRef<((delivery: Delivery) => void) | null>(null);
@@ -60,6 +62,12 @@ export function Composer() {
 		if (tipTimer.current) clearTimeout(tipTimer.current);
 	}, []);
 
+	useEffect(() => {
+		if (!pendingEditorText) return;
+		setDraft(pendingEditorText.text);
+		clearPendingEditorText();
+	}, [pendingEditorText, clearPendingEditorText]);
+
 	// RN-web's multiline TextInput makes Enter a newline and never fires
 	// onSubmitEditing (onKeyPress is equally unreliable there) — the
 	// dogfood first flight caught a composer that could not send at all on
@@ -70,9 +78,10 @@ export function Composer() {
 	};
 	useEffect(() => {
 		if (typeof document === "undefined") return;
-		// RN component refs are not DOM nodes; on web the composer's
-		// multiline TextInput renders exactly one <textarea> — bind there.
-		const node = document.querySelector("textarea");
+		// Prefer the dedicated composer textarea id so modal editors (e.g.
+		// ExtDialogModal) never have their Enter key hijacked by Composer.
+		const node =
+			document.getElementById("pie-composer-input") ?? document.querySelector("textarea");
 		if (!node) return;
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -120,6 +129,7 @@ export function Composer() {
 				    the affordance (attach / model / thinking / send) runs along
 				    the bottom edge of the card. */}
 				<TextInput
+					nativeID="pie-composer-input"
 					placeholder={streaming ? t("chat.placeholderStreaming") : t("chat.placeholder")}
 					placeholderTextColor={theme.colors.foregroundExtraMuted}
 					multiline

@@ -8,9 +8,17 @@ import { Platform } from "react-native";
 
 import { PieConnection, SessionTreeStore } from "@pie/client";
 import { createWsTransportFactory } from "@pie/client/ws";
-import type { ContextUsage, SessionEntry, TreeNodeMeta } from "@pie/protocol";
-import type { ModelCatalogItem, ModelRef, ThinkingLevel } from "@pie/protocol";
-import type { PermissionSettledData } from "@pie/protocol";
+import type {
+	ContextUsage,
+	ExtDialogData,
+	ExtDialogSettledData,
+	ModelCatalogItem,
+	ModelRef,
+	PermissionSettledData,
+	SessionEntry,
+	ThinkingLevel,
+	TreeNodeMeta,
+} from "@pie/protocol";
 
 import { useSessionListStore } from "./session-list-store";
 import { useWorkspaceStore } from "./workspace-store";
@@ -58,6 +66,32 @@ export interface ToolCallRecord {
 	durationMs?: number;
 }
 
+export type DialogAnswer = {
+	value?: string;
+	confirmed?: boolean;
+	cancelled?: boolean;
+};
+
+export interface ExtStatusEntry {
+	sessionId: string;
+	key: string;
+	text: string;
+}
+
+export interface ExtNotifyRecord {
+	seq: number;
+	sessionId: string;
+	message: string;
+	notifyType: "info" | "warning" | "error";
+}
+
+export interface PendingEditorText {
+	seq: number;
+	text: string;
+}
+
+let extEventSeq = 0;
+
 interface ConnectionState {
 	status: ConnectionStatus;
 	conn: PieConnection | null;
@@ -90,6 +124,16 @@ interface ConnectionState {
 	permissions: PermissionCard[];
 	/** requestIds selected for batch approval (subset of permissions). */
 	permissionSelection: string[];
+	/** Pending blocking Pi extension dialogs for the active session (arrival order). */
+	dialogs: ExtDialogData[];
+	/** Persistent status items emitted via `session.ext.status`, keyed by session+key. */
+	extStatuses: Record<string, ExtStatusEntry>;
+	/** Window title override emitted via `session.ext.title` for the active session. */
+	extTitle: string | null;
+	/** Most recent `session.ext.notify` for the active session (consumed by HostSystemOverlay). */
+	lastNotify: ExtNotifyRecord | null;
+	/** Pending `session.ext.editorText` injection (consumed by Composer). */
+	pendingEditorText: PendingEditorText | null;
 
 	connect: (wsUrl: string, token: string) => Promise<void>;
 	startSession: (
@@ -125,6 +169,10 @@ interface ConnectionState {
 	togglePermissionSelection: (requestId: string) => void;
 	selectAllPermissions: () => void;
 	clearPermissionSelection: () => void;
+	/** Answer or cancel one pending Pi extension dialog (`ext.dialog.respond`). */
+	respondDialog: (requestId: string, answer: DialogAnswer) => Promise<void>;
+	/** Clear pending editor text after Composer applies it. */
+	clearPendingEditorText: () => void;
 	clearError: () => void;
 	/** Load one older page and prepend it; false when there is nothing to do. */
 	loadOlderEntries: () => Promise<boolean>;
@@ -164,6 +212,11 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 	streaming: false,
 	permissions: [],
 	permissionSelection: [],
+	dialogs: [],
+	extStatuses: {},
+	extTitle: null,
+	lastNotify: null,
+	pendingEditorText: null,
 	deltaText: "",
 	deltaKind: null,
 	queue: { steering: [], followUp: [] },
@@ -210,7 +263,16 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 			if (previousSessionId && previousSessionId !== created.sessionId) {
 				await conn.request("session.detach", { sessionId: previousSessionId }).catch(() => {});
 			}
-			set({ sessionId: created.sessionId });
+			set({
+				sessionId: created.sessionId,
+				permissions: [],
+				permissionSelection: [],
+				dialogs: [],
+				extStatuses: {},
+				extTitle: null,
+				lastNotify: null,
+				pendingEditorText: null,
+			});
 			void get().applySessionPreset(created.sessionId);
 			await conn.request("session.attach", { sessionId: created.sessionId });
 		} catch (err) {
@@ -231,6 +293,13 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 				streaming: false,
 				deltaText: "",
 				deltaKind: null,
+				permissions: [],
+				permissionSelection: [],
+				dialogs: [],
+				extStatuses: {},
+				extTitle: null,
+				lastNotify: null,
+				pendingEditorText: null,
 			});
 		}
 	},
@@ -330,6 +399,32 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 		useConnectionStore.setState({ permissionSelection: [] });
 	},
 
+	respondDialog: async (requestId, answer) => {
+		const { conn, dialogs } = get();
+		const target = dialogs.find((d) => d.requestId === requestId);
+		if (!conn || !target) return;
+		useConnectionStore.setState((st) => ({
+			dialogs: st.dialogs.filter((d) => d.requestId !== requestId),
+		}));
+		try {
+			await conn.request("ext.dialog.respond", {
+				requestId,
+				...(answer.value !== undefined ? { value: answer.value } : {}),
+				...(answer.confirmed !== undefined ? { confirmed: answer.confirmed } : {}),
+				...(answer.cancelled ? { cancelled: true } : {}),
+			});
+		} catch (err) {
+			useConnectionStore.setState((st) => ({
+				dialogs: st.dialogs.some((d) => d.requestId === requestId)
+					? st.dialogs
+					: [target, ...st.dialogs],
+				error: err instanceof Error ? err.message : String(err),
+			}));
+		}
+	},
+
+	clearPendingEditorText: () => set({ pendingEditorText: null }),
+
 	clearError: () => set({ error: null }),
 
 	refreshModels: async () => {
@@ -389,6 +484,11 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 			timeline: [],
 			permissions: [],
 			permissionSelection: [],
+			dialogs: [],
+			extStatuses: {},
+			extTitle: null,
+			lastNotify: null,
+			pendingEditorText: null,
 			revision: get().revision + 1,
 		});
 		await conn.request("session.attach", {
@@ -619,6 +719,59 @@ export function applyStoreEvent(
 			});
 			break;
 		}
+		case "session.ext.dialog": {
+			const req = event.data;
+			useConnectionStore.setState((st) => ({
+				dialogs: st.dialogs.some((d) => d.requestId === req.requestId)
+					? st.dialogs
+					: [...st.dialogs, req],
+			}));
+			break;
+		}
+		case "session.ext.dialog.settled": {
+			const { requestId } = event.data as ExtDialogSettledData;
+			useConnectionStore.setState((st) => ({
+				dialogs: st.dialogs.filter((d) => d.requestId !== requestId),
+			}));
+			break;
+		}
+		case "session.ext.notify": {
+			const { sessionId, message, notifyType } = event.data;
+			if (!message) break;
+			const seq = ++extEventSeq;
+			useConnectionStore.setState({
+				lastNotify: {
+					seq,
+					sessionId,
+					message,
+					notifyType: notifyType ?? "info",
+				},
+			});
+			break;
+		}
+		case "session.ext.status": {
+			const { sessionId, key, text } = event.data;
+			const sid = `${sessionId}:${key}`;
+			useConnectionStore.setState((st) => {
+				const extStatuses = { ...st.extStatuses };
+				if (!text) delete extStatuses[sid];
+				else extStatuses[sid] = { sessionId, key, text };
+				return { extStatuses };
+			});
+			break;
+		}
+		case "session.ext.title": {
+			const title = event.data.title?.trim() ?? "";
+			useConnectionStore.setState({ extTitle: title || null });
+			break;
+		}
+		case "session.ext.editorText": {
+			const seq = ++extEventSeq;
+			useConnectionStore.setState({
+				pendingEditorText: { seq, text: event.data.text ?? "" },
+			});
+			break;
+		}
 		case "session.ext.widget": {
 			const { sessionId, key, lines, clear, placement } = event.data;
 			const wid = `${sessionId}:${key}`;
@@ -635,6 +788,10 @@ export function applyStoreEvent(
 			if (conn) {
 				void useDesktopLayoutStore.getState().handleUiChanged(conn, event.data);
 			}
+			break;
+		}
+		case "workspace.trust.changed": {
+			useWorkspaceStore.getState().applyTrustChanged(event.data);
 			break;
 		}
 		default:

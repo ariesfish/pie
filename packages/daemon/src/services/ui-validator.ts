@@ -1,14 +1,26 @@
 /**
  * Headless validator for desktop Layout JSON files and external Mod directories
- * (ADR-0009, feature-composable-ui/T-007). Used by `npm run ui:check -- <path>`.
+ * (ADR-0009, feature-composable-ui/T-007, feature-workbench-hardening/T-005).
+ * Used by `npm run ui:check -- [--workspace <dir>] [--agent-dir <dir>] <path>`.
  */
 
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { validateDesktopLayout } from "@pie/protocol";
+import {
+	validateDesktopLayout,
+	type DesktopLayoutDocument,
+	type LayoutNode,
+} from "@pie/protocol";
 import { validateModManifest } from "./ui-service.js";
 import { buildModCsp } from "./ui-http-service.js";
+
+export interface UiCheckOptions {
+	workspaceDir?: string;
+	agentDir?: string;
+}
 
 export interface UiCheckResult {
 	ok: boolean;
@@ -21,6 +33,30 @@ export interface UiCheckResult {
 function isInside(rootReal: string, candidateReal: string): boolean {
 	const rel = relative(rootReal, candidateReal);
 	return rel !== "" && !rel.startsWith("..") && !rel.startsWith(sep);
+}
+
+function checkEsmSyntax(src: string, rel: string, errors: string[]): void {
+	try {
+		execFileSync(process.execPath, ["--input-type=module", "--check"], {
+			input: src,
+			stdio: ["pipe", "pipe", "pipe"],
+			encoding: "utf8",
+		});
+	} catch (err) {
+		const stderr =
+			err && typeof err === "object" && "stderr" in err && typeof err.stderr === "string"
+				? err.stderr.trim()
+				: err instanceof Error
+					? err.message
+					: String(err);
+		const summary = stderr
+			.split("\n")
+			.map((l) => l.trim())
+			.filter(Boolean)
+			.slice(-2)
+			.join(" — ");
+		errors.push(`${rel}: ES module syntax error — ${summary || "invalid syntax"}`);
+	}
 }
 
 function checkJsSyntaxInDir(rootDir: string, currentDir: string, errors: string[]): void {
@@ -41,8 +77,10 @@ function checkJsSyntaxInDir(rootDir: string, currentDir: string, errors: string[
 		if (ext !== ".js" && ext !== ".mjs") continue;
 		const rel = relative(rootDir, full);
 		const src = readFileSync(full, "utf8");
-		// Support both classic scripts and ES modules (strip import/export keywords
-		// only as fallback if classic Script parsing hits module syntax).
+		if (ext === ".mjs") {
+			checkEsmSyntax(src, rel, errors);
+			continue;
+		}
 		try {
 			new vm.Script(src, { filename: rel });
 		} catch (err) {
@@ -51,7 +89,7 @@ function checkJsSyntaxInDir(rootDir: string, currentDir: string, errors: string[
 				msg.includes("Cannot use import statement outside a module") ||
 				msg.includes("Unexpected token 'export'")
 			) {
-				// Validate module syntax via AsyncFunction/stripped check only for clear parse errors
+				checkEsmSyntax(src, rel, errors);
 				continue;
 			}
 			errors.push(`${rel}: JavaScript syntax error — ${msg}`);
@@ -59,7 +97,72 @@ function checkJsSyntaxInDir(rootDir: string, currentDir: string, errors: string[
 	}
 }
 
-export function validateUiPath(targetPath: string): UiCheckResult {
+function collectLayoutModIds(layout: DesktopLayoutDocument): string[] {
+	const found = new Set<string>();
+	const walk = (node: LayoutNode) => {
+		if (node.floating) {
+			for (const item of node.floating) {
+				if ("mod" in item.content) found.add(item.content.mod);
+			}
+		}
+		if (node.type === "block") {
+			if ("mod" in node.content) found.add(node.content.mod);
+			return;
+		}
+		for (const child of node.children) walk(child);
+	};
+	walk(layout.root);
+	return [...found].sort();
+}
+
+function collectModsInDir(dir: string, out: Set<string>): void {
+	if (!existsSync(dir)) return;
+	let entries: string[];
+	try {
+		entries = readdirSync(dir);
+	} catch {
+		return;
+	}
+	for (const entry of entries) {
+		const modDir = join(dir, entry);
+		const manifestPath = join(modDir, "mod.json");
+		if (!existsSync(manifestPath)) continue;
+		try {
+			const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
+			const check = validateModManifest(parsed, entry);
+			if (check.ok) out.add(check.manifest.id);
+		} catch {
+			// Broken manifests are not valid resolved Mods.
+		}
+	}
+}
+
+function collectAvailableModIds(filePath: string, opts?: UiCheckOptions): Set<string> {
+	const available = new Set<string>();
+	const shippedModsDir = resolve(
+		dirname(fileURLToPath(import.meta.url)),
+		"..",
+		"..",
+		"shipped-ui",
+		"mods",
+	);
+	collectModsInDir(shippedModsDir, available);
+
+	// Sibling `../mods` relative to a `layouts/<name>.json` directory.
+	const parentDir = dirname(filePath);
+	if (basename(parentDir) === "layouts") {
+		collectModsInDir(join(dirname(parentDir), "mods"), available);
+	}
+	if (opts?.agentDir) {
+		collectModsInDir(join(resolve(opts.agentDir), "pie", "mods"), available);
+	}
+	if (opts?.workspaceDir) {
+		collectModsInDir(join(resolve(opts.workspaceDir), ".pi", "pie", "mods"), available);
+	}
+	return available;
+}
+
+export function validateUiPath(targetPath: string, opts?: UiCheckOptions): UiCheckResult {
 	const resolved = resolve(targetPath);
 	if (!existsSync(resolved)) {
 		return {
@@ -73,7 +176,7 @@ export function validateUiPath(targetPath: string): UiCheckResult {
 
 	const st = statSync(resolved);
 	if (st.isFile()) {
-		return validateLayoutFile(resolved);
+		return validateLayoutFile(resolved, opts);
 	}
 	if (st.isDirectory()) {
 		return validateModDir(resolved);
@@ -87,7 +190,7 @@ export function validateUiPath(targetPath: string): UiCheckResult {
 	};
 }
 
-function validateLayoutFile(filePath: string): UiCheckResult {
+function validateLayoutFile(filePath: string, opts?: UiCheckOptions): UiCheckResult {
 	const errors: string[] = [];
 	const warnings: string[] = [];
 	const name = basename(filePath);
@@ -121,6 +224,26 @@ function validateLayoutFile(filePath: string): UiCheckResult {
 		errors.push(
 			`Layout id "${(parsed as { id: string }).id}" does not match filename "${name}"`,
 		);
+	}
+
+	// Cross-check referenced `{ mod }` ids when resolution context is known
+	// (explicit --workspace/--agent-dir or standard `layouts/` sibling tree).
+	if (check.ok) {
+		const referencedMods = collectLayoutModIds(check.layout);
+		const hasResolutionContext =
+			Boolean(opts?.workspaceDir) ||
+			Boolean(opts?.agentDir) ||
+			basename(dirname(filePath)) === "layouts";
+		if (referencedMods.length > 0 && hasResolutionContext) {
+			const available = collectAvailableModIds(filePath, opts);
+			for (const modId of referencedMods) {
+				if (!available.has(modId)) {
+					errors.push(
+						`Layout references unknown Mod "${modId}" (not found in shipped, sibling, global, or project mods)`,
+					);
+				}
+			}
+		}
 	}
 
 	return {
@@ -169,6 +292,16 @@ function validateModDir(dirPath: string): UiCheckResult {
 			errors.push(`Mod entry file "${check.manifest.entry}" does not exist in ${dirPath}`);
 		} else if (!isInside(rootReal, realpathSync(entryFull))) {
 			errors.push(`Mod entry file "${check.manifest.entry}" escapes Mod directory`);
+		} else {
+			const entryExt = extname(entryFull).toLowerCase();
+			if (entryExt === ".html" || entryExt === ".htm") {
+				const html = readFileSync(entryFull, "utf8");
+				if (!html.includes("/pie-mod-sdk.js")) {
+					warnings.push(
+						`Mod entry "${check.manifest.entry}" does not include <script src="/pie-mod-sdk.js"></script>; window.pie Bridge and --pie-* CSS vars will not initialize automatically.`,
+					);
+				}
+			}
 		}
 		if (
 			check.manifest.networkAllowlist.length > 0 &&

@@ -29,6 +29,9 @@ export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): vo
 		const asId = requiredString(args, "as");
 		const rawScope = optionalString(args, "scope");
 		const scope: "global" | "project" = rawScope === "project" ? "project" : "global";
+		if (scope === "project" && workspaceId) {
+			deps.trustService.setTrusted(workspaceId, true);
+		}
 		return deps.uiService.cloneLayout(workspaceId, sourceId, asId, scope);
 	});
 
@@ -77,6 +80,25 @@ export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): vo
 			throw new UiServiceError("not_found", `Mod "${modId}" not found`);
 		}
 		return deps.uiHttpService.issueModTicket(mod, deps.daemonOrigin(), ttlMs);
+	});
+
+	router.register("ui.sampleExtension.install", async (args) => {
+		const workspaceId = requiredString(args, "workspaceId");
+		const id = requiredString(args, "id");
+		// User explicitly installing a shipped sample extension trusts this workspace.
+		deps.trustService.setTrusted(workspaceId, true);
+		const installed = deps.uiService.installSampleExtension(workspaceId, id);
+		let reloadedSessions = 0;
+		for (const host of deps.registry.open) {
+			if (host.cwd === workspaceId || host.cwd.startsWith(`${workspaceId}/`)) {
+				const res = await host.setProjectTrusted(true);
+				if (res.status === "applied") reloadedSessions += 1;
+			}
+		}
+		return {
+			...installed,
+			reloadedSessions,
+		};
 	});
 
 	router.register("ext.action.list", async (args) => {

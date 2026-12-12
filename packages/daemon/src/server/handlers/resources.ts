@@ -14,18 +14,25 @@ export function registerResourceCommands(router: CommandRouter, deps: HandlerDep
 		const workspaceId = requiredString(args, "workspaceId");
 		const source = requiredString(args, "source");
 		const project = args["project"] === true;
-		return deps.packageService.install(workspaceId, deps.piAgentDir, source, project);
+		if (project) deps.trustService.setTrusted(workspaceId, true);
+		const res = await deps.packageService.install(workspaceId, deps.piAgentDir, source, project);
+		await deps.uiService.notifyPackageChange(workspaceId);
+		return res;
 	});
 	router.register("packages.remove", async (args) => {
 		const workspaceId = requiredString(args, "workspaceId");
 		const source = requiredString(args, "source");
 		const project = args["project"] === true;
-		return deps.packageService.remove(workspaceId, deps.piAgentDir, source, project);
+		const res = await deps.packageService.remove(workspaceId, deps.piAgentDir, source, project);
+		await deps.uiService.notifyPackageChange(workspaceId);
+		return res;
 	});
 	router.register("packages.update", async (args) => {
 		const workspaceId = requiredString(args, "workspaceId");
 		const source = optionalString(args, "source");
-		return deps.packageService.update(workspaceId, deps.piAgentDir, source);
+		const res = await deps.packageService.update(workspaceId, deps.piAgentDir, source);
+		await deps.uiService.notifyPackageChange(workspaceId);
+		return res;
 	});
 	router.register("skills.list", async (args) => {
 		const host = requireHost(deps, args);

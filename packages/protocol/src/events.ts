@@ -9,7 +9,7 @@
 
 import type { EntryId, RequestId, SessionId } from "./ids.js";
 import type { SessionListItem } from "./commands.js";
-import type { UiChangedKind, UiDiagnosticError } from "./ui.js";
+import type { ProjectTrustReason, UiChangedKind, UiDiagnosticError } from "./ui.js";
 import type {
 	ContextUsage,
 	ModelRef,
@@ -197,6 +197,12 @@ export interface ExtDialogData {
 	input?: { title: string; placeholder?: string; timeoutMs?: number };
 	editor?: { title: string; prefill?: string; timeoutMs?: number };
 }
+/** A pending extension dialog reached its outcome (mirrors PermissionSettledData). */
+export interface ExtDialogSettledData {
+	sessionId: SessionId;
+	requestId: RequestId;
+	source: "user" | "timeout" | "dispose";
+}
 export interface ExtWidgetData {
 	sessionId: SessionId;
 	key: string;
@@ -286,6 +292,7 @@ export interface EventPayloadMap {
 	"session.state.changed": StateChangedData;
 	"session.contextUsage.changed": ContextUsageChangedData;
 	"session.ext.dialog": ExtDialogData;
+	"session.ext.dialog.settled": ExtDialogSettledData;
 	"session.ext.widget": ExtWidgetData;
 	"session.ext.status": ExtStatusData;
 	"session.ext.notify": ExtNotifyData;
@@ -298,6 +305,15 @@ export interface EventPayloadMap {
 	"workspace.fs.changed": FsChangedData;
 	/** Daemon-hosted layouts, Mods, bindings, or shared UI state changed. */
 	"ui.changed": UiChangedData;
+	/** Project trust status changed for a workspace. */
+	"workspace.trust.changed": WorkspaceTrustChangedData;
+}
+
+/** Payload of `workspace.trust.changed`. */
+export interface WorkspaceTrustChangedData {
+	workspaceId: string;
+	trusted: boolean;
+	pendingTrustReasons: ProjectTrustReason[];
 }
 
 /** Payload of `ui.changed`. */

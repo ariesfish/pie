@@ -64,6 +64,7 @@ describe("UiHttpService — short-lived tickets, HTTP Range media, Mod CSP, and 
 			servePage: false,
 			piVersion: "1.1.0",
 			piAgentDir: agentDir,
+			trustAllWorkspaces: true,
 		});
 		const bound = await server.start();
 		baseUrl = `http://127.0.0.1:${bound.port}`;
@@ -167,5 +168,22 @@ describe("UiHttpService — short-lived tickets, HTTP Range media, Mod CSP, and 
 		expect(netRes.headers.get("content-security-policy")).toContain(
 			"connect-src https://api.example.com",
 		);
+	});
+
+	it("slides active ticket expiry forward up to the absolute hard ceiling, then rejects with 401", async () => {
+		// 60ms sliding TTL, 140ms hard ceiling: accessing at 35ms and 70ms keeps it alive
+		// past the initial 60ms TTL, while accessing after 160ms hits the hard ceiling.
+		const ticket = server.uiHttpService.issueMediaTicket(workspaceDir, "clip.mp4", 60, 140);
+		await new Promise((r) => setTimeout(r, 35));
+		const first = await fetch(`${baseUrl}${ticket.urlPath}`, { headers: { Range: "bytes=0-3" } });
+		expect(first.status).toBe(206);
+
+		await new Promise((r) => setTimeout(r, 40)); // ~75ms total (> 60ms initial TTL, < 140ms cap)
+		const second = await fetch(`${baseUrl}${ticket.urlPath}`, { headers: { Range: "bytes=4-7" } });
+		expect(second.status).toBe(206);
+
+		await new Promise((r) => setTimeout(r, 95)); // ~170ms total (> 140ms hard cap)
+		const expired = await fetch(`${baseUrl}${ticket.urlPath}`);
+		expect(expired.status).toBe(401);
 	});
 });

@@ -162,7 +162,8 @@ export type PieLayoutCommand =
   | "layout.select"
   | "layout.switch"
   | "layout.reset"
-  | "session.prompt";
+  | "session.prompt"
+  | "ui.sampleExtension.install";
 
 export interface PieModApi {
   readonly version: 1;

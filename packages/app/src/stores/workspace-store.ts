@@ -9,6 +9,8 @@ import type {
 	GitDiffFile,
 	GitStatusEntry,
 	GitStatusResult,
+	ProjectTrustReason,
+	WorkspaceTrustChangedData,
 } from "@pie/protocol";
 
 import { useConnectionStore } from "./connection-store";
@@ -36,8 +38,17 @@ interface WorkspaceState {
 	gitFiles: GitDiffFile[];
 	diffPath: string | null;
 	diffLoading: boolean;
+	/** Whether project-level `.pi/extensions/` and `.pi/pie/` are trusted. */
+	trusted: boolean;
+	pendingTrustReasons: ProjectTrustReason[];
+	trustDismissed: boolean;
+	trustBusy: boolean;
 
 	setWorkspace: (workspaceId: string | null) => void;
+	checkTrust: () => Promise<void>;
+	trustWorkspace: (trusted: boolean) => Promise<void>;
+	dismissTrustBanner: () => void;
+	applyTrustChanged: (payload: WorkspaceTrustChangedData) => void;
 	ensureWatch: () => Promise<void>;
 	listDir: (path: string) => Promise<void>;
 	openPath: (path: string) => Promise<void>;
@@ -63,6 +74,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 	gitFiles: [],
 	diffPath: null,
 	diffLoading: false,
+	trusted: true,
+	pendingTrustReasons: [],
+	trustDismissed: false,
+	trustBusy: false,
 
 	setWorkspace: (workspaceId) => {
 		set({
@@ -75,6 +90,55 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 			gitStatus: null,
 			gitFiles: [],
 			diffPath: null,
+			trusted: true,
+			pendingTrustReasons: [],
+			trustDismissed: false,
+			trustBusy: false,
+		});
+	},
+
+	checkTrust: async () => {
+		const workspaceId = get().workspaceId;
+		const conn = useConnectionStore.getState().conn;
+		if (!workspaceId || !conn) return;
+		try {
+			const res = await conn.request("workspace.open", { path: workspaceId });
+			if (get().workspaceId !== workspaceId) return;
+			const trusted = res.trusted !== false;
+			set({
+				trusted,
+				pendingTrustReasons: trusted ? [] : (res.pendingTrustReasons ?? []),
+			});
+		} catch {
+			// Best-effort trust probe; fs/ui commands still enforce server-side gating.
+		}
+	},
+
+	trustWorkspace: async (trusted) => {
+		const workspaceId = get().workspaceId;
+		const conn = useConnectionStore.getState().conn;
+		if (!workspaceId || !conn) return;
+		set({ trustBusy: true });
+		try {
+			const res = await conn.request("workspace.trust", { workspaceId, trusted });
+			set({
+				trusted: res.trusted,
+				pendingTrustReasons: res.pendingTrustReasons,
+				trustDismissed: false,
+			});
+		} finally {
+			set({ trustBusy: false });
+		}
+	},
+
+	dismissTrustBanner: () => set({ trustDismissed: true }),
+
+	applyTrustChanged: (payload) => {
+		if (payload.workspaceId !== get().workspaceId) return;
+		set({
+			trusted: payload.trusted,
+			pendingTrustReasons: payload.pendingTrustReasons,
+			...(payload.trusted ? { trustDismissed: false } : {}),
 		});
 	},
 

@@ -43,15 +43,19 @@ const repoRoot = resolveRuntimeRoot();
 let sidecarHandle = null;
 
 async function boot() {
+	const extraArgs = [];
+	if (process.env.PIE_PERMISSION) extraArgs.push("--permission", process.env.PIE_PERMISSION);
+	if (process.env.PIE_AGENT_DIR) extraArgs.push("--pi", process.env.PIE_AGENT_DIR);
+	if (process.env.PIE_TRUST_ALL) extraArgs.push("--trust-all-workspaces");
 	const sidecar = await startSidecar({
 		repoRoot,
-		extraArgs: process.env.PIE_PERMISSION ? ["--permission", process.env.PIE_PERMISSION] : [],
+		extraArgs,
 		log: (line) => console.log(`[daemon] ${line}`),
 	});
 	sidecarHandle = sidecar;
 	const url = await sidecar.ready;
 
-	if (process.env.PIE_SMOKE) {
+	if (process.env.PIE_SMOKE && !process.env.PIE_SMOKE_UI) {
 		const res = await fetch(url);
 		const body = await res.text();
 		console.log(`[smoke] page: HTTP ${res.status}, ${body.length} bytes`);
@@ -65,19 +69,29 @@ async function boot() {
 	if (process.resourcesPath && existsSync(path.join(process.resourcesPath, "app-web", "index.html"))) {
 		// The real UI: the @pie app web bundle, with sidecar coordinates
 		// injected via query (app-side URLSearchParams picks them up).
+		const smokeUi = Boolean(process.env.PIE_SMOKE_UI);
 		const winApp = new BrowserWindow({
 			width: 1280,
 			height: 860,
 			title: "Pie",
+			show: !smokeUi,
 			webPreferences: { contextIsolation: true, nodeIntegration: false },
 		});
-		winApp.webContents.on("console-message", (_e, _lvl, msg) => console.log(`[web] ${msg}`));
-		winApp.webContents.on("did-fail-load", (_e, code, desc, url) =>
-			console.log(`[web] FAIL ${code} ${desc} ${url}`),
-		);
-		winApp.webContents.on("render-process-gone", (_e, details) =>
-			console.log(`[web] GONE ${details.reason}`),
-		);
+		const consoleErrors = [];
+		winApp.webContents.on("console-message", (_e, lvl, msg) => {
+			console.log(`[web] ${msg}`);
+			if (lvl >= 3 || /Content Security Policy|Refused to/i.test(msg)) {
+				consoleErrors.push(msg);
+			}
+		});
+		winApp.webContents.on("did-fail-load", (_e, code, desc, failedUrl) => {
+			console.log(`[web] FAIL ${code} ${desc} ${failedUrl}`);
+			consoleErrors.push(`did-fail-load ${code} ${desc} ${failedUrl}`);
+		});
+		winApp.webContents.on("render-process-gone", (_e, details) => {
+			console.log(`[web] GONE ${details.reason}`);
+			consoleErrors.push(`render-process-gone ${details.reason}`);
+		});
 		const q = new URLSearchParams({
 			url: `ws://127.0.0.1:${sidecar.listenPort}`,
 			token: sidecar.token,
@@ -87,6 +101,19 @@ async function boot() {
 		// before no-store) still serves stale HTML referencing rotated chunk
 		// hashes; a fresh URL forces the revalidate.
 		await winApp.loadURL(`pie-app://app/?_v=${Date.now().toString(36)}&${q}`);
+		if (smokeUi) {
+			try {
+				await runPackagedUiSmoke(winApp, sidecar, consoleErrors);
+				console.log("[smoke:ui] OK");
+				await sidecarHandle.stop();
+				app.exit(0);
+			} catch (err) {
+				console.error("[smoke:ui] FAILED:", err);
+				await sidecarHandle.stop();
+				app.exit(1);
+			}
+			return;
+		}
 		if (process.env.PIE_WEB_DEBUG) {
 			if (process.env.PIE_CAPTURE) {
 				// Window-accurate capture with zero system TCC involvement.
@@ -144,6 +171,130 @@ async function boot() {
 		return { action: "deny" };
 	});
 	await win.loadURL(url);
+}
+
+/**
+ * Packaged cross-origin Mod verification (feature-workbench-hardening/T-005):
+ * proves `pie-app://app/` connects to sidecar, switches to `assistant`, mounts
+ * `http://127.0.0.1:<port>/pie-mod/...` sandboxed iframes without leaking the
+ * daemon token, completes `pie` Bridge init + CSS variable injection, and
+ * streams workspace media via HTTP Range 206 with zero CSP/console errors.
+ */
+async function runPackagedUiSmoke(winApp, sidecar, consoleErrors) {
+	const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+	const waitUntil = async (fn, label, timeoutMs = 15_000) => {
+		const deadline = Date.now() + timeoutMs;
+		let lastErr;
+		while (Date.now() < deadline) {
+			try {
+				const value = await fn();
+				if (value) return value;
+			} catch (err) {
+				lastErr = err;
+			}
+			await sleep(200);
+		}
+		throw new Error(`Timed out waiting for ${label}${lastErr ? `: ${lastErr.message}` : ""}`);
+	};
+
+	const daemonOrigin = `http://127.0.0.1:${sidecar.listenPort}`;
+
+	await waitUntil(
+		() => winApp.webContents.executeJavaScript(`Boolean(document.querySelector('[data-testid="desktop-layout-coding"]'))`),
+		"desktop-layout-coding",
+	);
+
+	// Switch coding -> assistant via the header layout switcher.
+	await winApp.webContents.executeJavaScript(`(() => {
+		const trigger = document.querySelector('[data-testid="layout-switcher-trigger"]');
+		if (!trigger) throw new Error("missing layout-switcher-trigger");
+		trigger.click();
+	})()`);
+	await waitUntil(
+		() => winApp.webContents.executeJavaScript(`Boolean(document.querySelector('[data-testid="layout-menu-item-assistant"]'))`),
+		"layout-menu-item-assistant",
+	);
+	await winApp.webContents.executeJavaScript(`document.querySelector('[data-testid="layout-menu-item-assistant"]').click()`);
+
+	const iframeCheck = await waitUntil(
+		() =>
+			winApp.webContents.executeJavaScript(`(() => {
+				const root = document.querySelector('[data-testid="desktop-layout-assistant"]');
+				const todos = document.querySelector('iframe[data-mod-id="assistant-todos"]');
+				const media = document.querySelector('iframe[data-mod-id="media-preview"]');
+				if (!root || !todos || !media) return null;
+				return {
+					todosSandbox: todos.getAttribute("sandbox"),
+					mediaSandbox: media.getAttribute("sandbox"),
+					todosSrc: todos.getAttribute("src") || "",
+					mediaSrc: media.getAttribute("src") || "",
+				};
+			})()`),
+		"assistant Mod iframes",
+	);
+	if (
+		iframeCheck.todosSandbox !== "allow-scripts" ||
+		iframeCheck.mediaSandbox !== "allow-scripts" ||
+		!iframeCheck.todosSrc.startsWith(`${daemonOrigin}/pie-mod/`) ||
+		!iframeCheck.mediaSrc.startsWith(`${daemonOrigin}/pie-mod/`) ||
+		iframeCheck.todosSrc.includes(sidecar.token) ||
+		iframeCheck.mediaSrc.includes(sidecar.token)
+	) {
+		throw new Error(`Invalid Mod iframe attributes: ${JSON.stringify(iframeCheck)}`);
+	}
+
+	// Verify pie Bridge init + CSS variables inside the cross-origin Mod iframe.
+	const bridgeCheck = await waitUntil(async () => {
+		for (const frame of winApp.webContents.mainFrame.frames) {
+			if (!frame.url.startsWith(`${daemonOrigin}/pie-mod/`)) continue;
+			const probe = await frame
+				.executeJavaScript(`(() => {
+					const h = document.getElementById("mod-heading");
+					if (!h) return null;
+					const state = window.pie && window.pie.getState ? window.pie.getState() : null;
+					const surface = getComputedStyle(document.documentElement).getPropertyValue("--pie-surface-0").trim();
+					return state && surface ? { layoutId: state.activeLayoutId, surface, hasPie: Boolean(window.pie) } : null;
+				})()`)
+				.catch(() => null);
+			if (probe) return { frame, probe };
+		}
+		return null;
+	}, "assistant-todos pie Bridge init");
+
+	if (!bridgeCheck.probe.hasPie || bridgeCheck.probe.layoutId !== "assistant" || !bridgeCheck.probe.surface) {
+		throw new Error(`Unexpected Bridge probe: ${JSON.stringify(bridgeCheck.probe)}`);
+	}
+
+	// Trigger cross-Mod shared state -> HTTP Range 206 media preview.
+	await bridgeCheck.frame.executeJavaScript(`window.pie.setShared("selectedMedia", "voice-note.wav")`);
+
+	const audioSrc = await waitUntil(async () => {
+		for (const frame of winApp.webContents.mainFrame.frames) {
+			if (!frame.url.startsWith(`${daemonOrigin}/pie-mod/`)) continue;
+			const src = await frame
+				.executeJavaScript(`(() => {
+					const audio = document.querySelector("audio");
+					return audio ? audio.getAttribute("src") : null;
+				})()`)
+				.catch(() => null);
+			if (src) return src;
+		}
+		return null;
+	}, "media-preview audio src");
+
+	if (!audioSrc.startsWith(`${daemonOrigin}/pie-media/`) || audioSrc.includes(sidecar.token)) {
+		throw new Error(`Unexpected media ticket URL: ${audioSrc}`);
+	}
+	const rangeRes = await fetch(audioSrc, { headers: { Range: "bytes=0-3" } });
+	const rangeText = await rangeRes.text();
+	if (rangeRes.status !== 206 || rangeText !== "RIFF") {
+		throw new Error(`Expected 206 RIFF range response, got ${rangeRes.status} ${rangeText}`);
+	}
+
+	if (consoleErrors.length > 0) {
+		throw new Error(`Console/CSP errors during packaged UI smoke: ${consoleErrors.join(" | ")}`);
+	}
+	console.log(`[smoke:ui] verified pie-app:// <-> ${daemonOrigin} Mod iframe, Bridge (${bridgeCheck.probe.surface}), and HTTP Range 206`);
 }
 
 // pie-app:// serves the Expo web bundle. Native absolute asset paths

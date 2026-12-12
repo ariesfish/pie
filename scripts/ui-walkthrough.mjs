@@ -132,6 +132,7 @@ async function main() {
 		await runAssertions(appUrl, workspace);
 		await runRenameEvidence(appUrl, workspace, agentDir);
 		await runComposableUiEvidence(appUrl, workspace);
+		await runWorkbenchHardeningEvidence(scratch, workspace, agentDir);
 	} catch (error) {
 		results.push(`CRASH ${String(error?.stack || error)}`);
 		process.exitCode = 1;
@@ -823,6 +824,9 @@ async function runComposableUiEvidence(appUrl, workspacePath) {
 		const wire = new WirePeer(`ws://127.0.0.1:${DAEMON_PORT}`, TOKEN);
 		await wire.open;
 		await sleep(300);
+		// Pre-seeded `.pi/extensions/assistant-todos.js` is trusted for C1–C7
+		// (untrusted-workspace gating is verified explicitly in H6 below).
+		await wire.request("workspace.trust", { workspaceId: workspacePath, trusted: true });
 
 		const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 		await page.goto(appUrl, { waitUntil: "networkidle" });
@@ -963,6 +967,294 @@ async function runComposableUiEvidence(appUrl, workspacePath) {
 
 		wire.ws.close();
 	} finally {
+		await browser.close();
+	}
+}
+
+/**
+ * feature-workbench-hardening/T-001..T-005 end-to-end browser verification:
+ *   H1 desktop header layout switcher + sidebar-less navigation menu
+ *   H2 fresh workspace one-click sample extension install from assistant-todos Mod
+ *   H3 Settings -> Extensions Workbench UI section + clone layout flow
+ *   H4 chatless desktop layout fallback permission dock (`host-permission-dock`)
+ *   H5 blocking Pi extension dialog (`ext-dialog-modal`), toast (`ext-notify-toast`), & status strip
+ *   H6 untrusted workspace project trust banner withholds project Mod override until trusted
+ */
+async function runWorkbenchHardeningEvidence(scratch, _workspacePath, agentDir) {
+	const { chromium } = loadPlaywright();
+	const browser = await chromium.launch({ channel: "chrome", headless: true });
+	let gatedDaemon = null;
+	try {
+		// --- H1, H2, H3 on a fresh plain workspace (no pre-seeded .pi/extensions) ---
+		const freshWs = join(scratch, "fresh-assistant-ws");
+		mkdirSync(freshWs, { recursive: true });
+		writeFileSync(join(freshWs, "voice-note.wav"), makeMinimalWavBuffer());
+		const freshUrl = `http://127.0.0.1:${STATIC_PORT}/?url=${encodeURIComponent(`ws://127.0.0.1:${DAEMON_PORT}`)}&token=${TOKEN}&workspace=${encodeURIComponent(freshWs)}`;
+
+		const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+		await page.goto(freshUrl, { waitUntil: "networkidle" });
+		await sleep(2000);
+
+		// Start a fresh session so the Todos Mod can query extension actions.
+		await page.getByLabel("New session", { exact: false }).first().click();
+		await sleep(500);
+		await page.getByText("Start session", { exact: true }).first().click();
+		await sleep(1800);
+
+		// H1: on coding, switcher is visible and sidebar-less nav trigger is absent.
+		const navAbsentOnCoding = (await page.getByTestId("layout-nav-trigger").count()) === 0;
+		await page.getByTestId("layout-switcher-trigger").click();
+		await sleep(300);
+		await page.getByTestId("layout-menu-item-assistant").click();
+		await sleep(2000);
+
+		const assistantVisible = await page.getByTestId("desktop-layout-assistant").isVisible().catch(() => false);
+		const navVisibleOnAssistant = await page.getByTestId("layout-nav-trigger").isVisible().catch(() => false);
+		await page.getByTestId("layout-nav-trigger").click();
+		await sleep(300);
+		const navMenuVisible = await page.getByTestId("layout-nav-menu").isVisible().catch(() => false);
+		await shot(page, "21-header-switcher-nav");
+		check(
+			"H1 desktop header layout switcher + conditional sidebar-less navigation menu",
+			navAbsentOnCoding && assistantVisible && navVisibleOnAssistant && navMenuVisible,
+			`codingNoNav=${navAbsentOnCoding} assistant=${assistantVisible} navBtn=${navVisibleOnAssistant} navMenu=${navMenuVisible}`,
+		);
+		// Close nav menu via Escape.
+		await page.keyboard.press("Escape");
+		await sleep(200);
+
+		// H2: Todos Mod shows guided one-click enable button in fresh workspace -> click -> live CRUD works.
+		const todosFrame = page.frameLocator('iframe[data-mod-id="assistant-todos"]');
+		const enableBtn = todosFrame.locator("#enable-ext-btn");
+		await enableBtn.waitFor({ state: "visible", timeout: 8000 });
+		await enableBtn.click();
+		await todosFrame.getByText("Review weekly voice memo").waitFor({ timeout: 10000 });
+		await todosFrame.getByLabel("New todo").fill("Enabled via one click");
+		await todosFrame.locator("#add-btn").click();
+		await todosFrame.getByText("Enabled via one click").waitFor({ timeout: 8000 });
+		const installedFreshExt = existsSync(join(freshWs, ".pi", "extensions", "assistant-todos.js"));
+		check(
+			"H2 fresh workspace assistant-todos Mod enables sample extension in one click and runs CRUD",
+			installedFreshExt,
+		);
+
+		// H3: navigate from sidebar-less assistant -> Settings -> Extensions -> Workbench UI -> clone layout.
+		await page.getByTestId("layout-nav-trigger").click();
+		await sleep(250);
+		await page.getByTestId("layout-nav-settings").click();
+		await sleep(800);
+		await page.getByText("Extensions", { exact: true }).first().click();
+		await sleep(1000);
+		const wbSection = await page.getByTestId("settings-workbench-section").isVisible().catch(() => false);
+		await page.getByTestId("settings-clone-layout-assistant").click();
+		await sleep(250);
+		await page.getByTestId("settings-clone-input").fill("walk-cloned");
+		await page.getByText("Create clone", { exact: true }).click();
+		await sleep(1000);
+		const clonedRowVisible = await page.getByTestId("settings-layout-walk-cloned").isVisible().catch(() => false);
+		await shot(page, "22-settings-workbench");
+		check(
+			"H3 Settings -> Extensions renders Workbench UI (Layouts/Mods) and clones a layout",
+			wbSection && clonedRowVisible,
+			`section=${wbSection} cloned=${clonedRowVisible}`,
+		);
+
+		// --- H4 & H5: dedicated --permission ask daemon proving chatless permission dock + ext dialog/notify/status ---
+		const gatedPort = DAEMON_PORT + 1;
+		const gatedToken = `${TOKEN}-ask`;
+		const gatedAgentDir = join(scratch, "agent-gated");
+		const gatedWs = join(scratch, "ws-gated");
+		mkdirSync(join(gatedWs, ".pi", "extensions"), { recursive: true });
+		mkdirSync(join(gatedWs, ".pi", "pie", "layouts"), { recursive: true });
+		mkdirSync(gatedAgentDir, { recursive: true });
+
+		writeFileSync(
+			join(gatedWs, ".pi", "pie", "layouts", "chatless.json"),
+			JSON.stringify({
+				version: 1,
+				id: "chatless",
+				name: "Chatless Studio",
+				root: {
+					type: "column",
+					id: "root",
+					children: [
+						{ type: "block", id: "workspace_header", content: { builtin: "workspace_header" } },
+						{ type: "block", id: "media_only", size: { weight: 1 }, content: { mod: "media-preview" } },
+					],
+				},
+			}),
+			"utf8",
+		);
+		writeFileSync(
+			join(gatedWs, ".pi", "extensions", "hardening-ext.js"),
+			`export default function (pi) {
+  pi.registerTool({
+    name: "hardening_gated",
+    label: "Gated Action",
+    description: "Requires user approval",
+    parameters: { type: "object", properties: { target: { type: "string" } } },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    async execute(_id, params) {
+      return { content: [{ type: "text", text: "approved:" + (params.target || "") }], details: { approved: true } };
+    },
+  });
+  pi.registerTool({
+    name: "hardening_dialog",
+    label: "Dialog Action",
+    description: "Publishes status, notify, and confirm dialog",
+    parameters: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    async execute(_id, _params, _signal, _onUpdate, ctx) {
+      ctx.ui.setStatus("hardening", "Sync active");
+      ctx.ui.notify("Extension ready for confirmation", "info");
+      const ok = await ctx.ui.confirm("Confirm release?", "Proceed with release verification?");
+      return { content: [{ type: "text", text: ok ? "yes" : "no" }], details: { confirmed: ok } };
+    },
+  });
+}\n`,
+			"utf8",
+		);
+
+		gatedDaemon = spawn(
+			"npx",
+			[
+				"tsx",
+				"packages/daemon/src/index.ts",
+				"--listen",
+				`127.0.0.1:${gatedPort}`,
+				"--token",
+				gatedToken,
+				"--pi",
+				gatedAgentDir,
+				"--permission",
+				"ask",
+				"--trust-all-workspaces",
+			],
+			{ cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] },
+		);
+		children.push(gatedDaemon);
+		gatedDaemon.stdout.resume();
+		gatedDaemon.stderr.resume();
+		if (!(await waitFor(`http://127.0.0.1:${gatedPort}/`, 30_000))) {
+			throw new Error("gated daemon did not come up");
+		}
+
+		const gatedWire = new WirePeer(`ws://127.0.0.1:${gatedPort}`, gatedToken);
+		await gatedWire.open;
+		await sleep(200);
+
+		const gatedAppUrl = `http://127.0.0.1:${STATIC_PORT}/?url=${encodeURIComponent(`ws://127.0.0.1:${gatedPort}`)}&token=${gatedToken}&workspace=${encodeURIComponent(gatedWs)}`;
+		const gatedPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+		await gatedPage.goto(gatedAppUrl, { waitUntil: "networkidle" });
+		await sleep(2000);
+
+		// Create a session from the UI so gatedPage is subscribed to it.
+		await gatedPage.getByLabel("New session", { exact: false }).first().click();
+		await sleep(500);
+		await gatedPage.getByText("Start session", { exact: true }).first().click();
+		await sleep(1800);
+		const listedSessions = await gatedWire.request("session.list", { workspaceId: gatedWs });
+		const activeSessId = listedSessions.sessions.find((s) => s.open)?.sessionId;
+		if (!activeSessId) throw new Error("expected an open session on gated daemon");
+
+		// Switch to the chatless layout via header switcher.
+		await gatedPage.getByTestId("layout-switcher-trigger").click();
+		await sleep(300);
+		await gatedPage.getByTestId("layout-menu-item-chatless").click();
+		await sleep(1000);
+
+		// H4: invoke hardening_gated -> host-permission-dock surfaces despite zero chat blocks!
+		const gatedInvokeP = gatedWire.request("ext.action.invoke", {
+			sessionId: activeSessId,
+			action: "hardening_gated",
+			args: { target: "clip.mp4" },
+		});
+		await gatedPage.getByTestId("host-permission-dock").waitFor({ state: "visible", timeout: 8000 });
+		await shot(gatedPage, "23-host-permission-dock");
+		await gatedPage.getByLabel("Allow once", { exact: true }).click();
+		const gatedInvokeRes = await gatedInvokeP;
+		check(
+			"H4 chatless desktop layout renders pending permission in host-permission-dock and resolves",
+			Boolean(gatedInvokeRes?.details?.approved),
+		);
+
+		// H5: invoke hardening_dialog -> allow once, then verify ExtDialogModal + toast + status strip.
+		const dlgInvokeP = gatedWire.request("ext.action.invoke", {
+			sessionId: activeSessId,
+			action: "hardening_dialog",
+			args: {},
+		});
+		await gatedPage.getByTestId("host-permission-dock").waitFor({ state: "visible", timeout: 8000 });
+		await gatedPage.getByLabel("Allow once", { exact: true }).click();
+
+		await gatedPage.getByTestId("ext-dialog-modal").waitFor({ state: "visible", timeout: 8000 });
+		const hasNotifyToast = await gatedPage
+			.getByTestId("ext-notify-toast")
+			.waitFor({ state: "visible", timeout: 2500 })
+			.then(() => true)
+			.catch(() => false);
+		const hasStatusStrip = await gatedPage.getByTestId("ext-status-strip").isVisible().catch(() => false);
+		await shot(gatedPage, "24-ext-dialog-modal");
+		await gatedPage.getByTestId("ext-dialog-confirm-btn").click();
+		const dlgInvokeRes = await dlgInvokeP;
+		check(
+			"H5 ExtDialogModal + ext-notify-toast + ext-status-strip render and settle cleanly",
+			Boolean(dlgInvokeRes?.details?.confirmed) && hasStatusStrip && hasNotifyToast,
+			`confirmed=${Boolean(dlgInvokeRes?.details?.confirmed)} toast=${hasNotifyToast} status=${hasStatusStrip}`,
+		);
+		gatedWire.ws.close();
+		gatedDaemon.kill("SIGTERM");
+		gatedDaemon = null;
+
+		// --- H6: Untrusted workspace with project Mod override withheld until user clicks Trust ---
+		const untrustedWs = join(scratch, "untrusted-mod-ws");
+		const overrideModDir = join(untrustedWs, ".pi", "pie", "mods", "assistant-todos");
+		mkdirSync(overrideModDir, { recursive: true });
+		cpSync(join(ROOT, "packages", "daemon", "shipped-ui", "mods", "assistant-todos"), overrideModDir, {
+			recursive: true,
+		});
+		const overrideHtml = join(overrideModDir, "index.html");
+		writeFileSync(
+			overrideHtml,
+			readFileSync(overrideHtml, "utf8").replaceAll("Todos &amp; Schedule", "Trusted Project Todos"),
+			"utf8",
+		);
+
+		const untrustedUrl = `http://127.0.0.1:${STATIC_PORT}/?url=${encodeURIComponent(`ws://127.0.0.1:${DAEMON_PORT}`)}&token=${TOKEN}&workspace=${encodeURIComponent(untrustedWs)}`;
+		const trustPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+		await trustPage.goto(untrustedUrl, { waitUntil: "networkidle" });
+		await sleep(2000);
+
+		const bannerShown = await trustPage.getByTestId("project-trust-banner").isVisible().catch(() => false);
+		await trustPage.getByTestId("layout-switcher-trigger").click();
+		await sleep(250);
+		await trustPage.getByTestId("layout-menu-item-assistant").click();
+		await sleep(2000);
+
+		const untrustedFrame = trustPage.frameLocator('iframe[data-mod-id="assistant-todos"]');
+		const withheldBeforeTrust = await untrustedFrame
+			.getByText("Todos & Schedule")
+			.isVisible()
+			.catch(() => false);
+		await shot(trustPage, "25-project-trust-banner");
+
+		await trustPage.getByTestId("project-trust-confirm").click();
+		let unlockedAfterTrust = false;
+		for (let i = 0; i < 25 && !unlockedAfterTrust; i++) {
+			unlockedAfterTrust = await untrustedFrame
+				.getByText("Trusted Project Todos")
+				.isVisible()
+				.catch(() => false);
+			if (!unlockedAfterTrust) await sleep(250);
+		}
+		const bannerGone = (await trustPage.getByTestId("project-trust-banner").count()) === 0;
+		check(
+			"H6 untrusted workspace shows trust banner, withholds project Mod override, and hot-loads after trusting",
+			bannerShown && withheldBeforeTrust && unlockedAfterTrust && bannerGone,
+			`banner=${bannerShown} withheld=${withheldBeforeTrust} unlocked=${unlockedAfterTrust} gone=${bannerGone}`,
+		);
+	} finally {
+		if (gatedDaemon) gatedDaemon.kill("SIGTERM");
 		await browser.close();
 	}
 }

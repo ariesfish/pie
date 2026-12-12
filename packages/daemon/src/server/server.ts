@@ -26,6 +26,7 @@ import { PackageService } from "../services/package-service.js";
 import { ConfigService } from "../services/config-service.js";
 import { UiService } from "../services/ui-service.js";
 import { UiHttpService } from "../services/ui-http-service.js";
+import { ProjectTrustService } from "../services/project-trust-service.js";
 import { syncGeneratedUiDocs } from "../services/ui-docs-generator.js";
 import { HostSession, HostSessionError } from "../core/host-session.js";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -55,6 +56,8 @@ export interface DaemonServerOptions {
 	permissionMode?: PermissionMode;
 	/** Permission card timeout ms. Default 10 min. */
 	permissionTimeoutMs?: number;
+	/** Explicit opt-in for CI/automation: auto-trust project-level extensions and `.pi/pie/` UI. */
+	trustAllWorkspaces?: boolean;
 }
 
 export class DaemonServer {
@@ -69,6 +72,7 @@ export class DaemonServer {
 	readonly packageService = new PackageService();
 	readonly uiService: UiService;
 	readonly uiHttpService: UiHttpService;
+	readonly trustService: ProjectTrustService;
 	private boundPort: number;
 	private connections = new Map<string, ClientConnection>();
 	private wss?: WebSocketServer;
@@ -114,9 +118,14 @@ export class DaemonServer {
 		});
 		const resolvedAgentDir = opts.agentDir ?? opts.piAgentDir;
 		this.boundPort = opts.listenPort;
+		this.trustService = new ProjectTrustService({
+			agentDir: resolvedAgentDir,
+			trustAllWorkspaces: opts.trustAllWorkspaces,
+		});
 		this.uiHttpService = new UiHttpService(resolvedAgentDir);
 		this.uiService = new UiService({
 			agentDir: resolvedAgentDir,
+			isProjectTrusted: (workspaceDir) => this.trustService.isProjectTrusted(workspaceDir),
 			listPackageDirs: async (workspaceDir) => {
 				if (!workspaceDir) return [];
 				const { packages } = await this.packageService.list(workspaceDir, resolvedAgentDir);
@@ -330,6 +339,7 @@ export class DaemonServer {
 			configService: new ConfigService(this.opts.agentDir ?? this.opts.piAgentDir),
 			uiService: this.uiService,
 			uiHttpService: this.uiHttpService,
+			trustService: this.trustService,
 			daemonOrigin: () => {
 				const host =
 					this.opts.listenHost === "0.0.0.0" || this.opts.listenHost === "::"
@@ -343,6 +353,11 @@ export class DaemonServer {
 			permissionTimeoutMs: this.opts.permissionTimeoutMs,
 			attachedClients: () => this.connections.size,
 			broadcast: (sessionId, ev, data) => this.broadcast(sessionId, ev, data),
+			broadcastAll: (ev, data) => {
+				for (const conn of this.connections.values()) {
+					if (conn.authenticated) conn.assignSeqAndSend(ev, data);
+				}
+			},
 			forwardBySession: (ev) => this.forwardBySession(ev),
 			getCatalogRuntime: () => this.getCatalogRuntime(),
 			onConfigChanged: () => {

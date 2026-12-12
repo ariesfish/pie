@@ -70,9 +70,11 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 	);
 
 	// Issue a fresh short-lived Mod asset ticket whenever the Mod, workspace,
-	// daemon hot-reload revision, or manual reload counter changes.
+	// daemon hot-reload revision, or manual reload counter changes. Also schedule
+	// a proactive re-issue before the daemon's 2-hour hard ticket ceiling.
 	useEffect(() => {
 		let cancelled = false;
+		let hardRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 		setModError(null);
 		setReady(false);
 		if (!conn || !wsUrl) {
@@ -96,6 +98,11 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 					return;
 				}
 				setEntryUrl(url);
+				// Sliding TTL keeps active tickets valid up to the 2h hard cap; renew
+				// proactively at 90 minutes so long-lived desktop sessions never hit 401.
+				hardRefreshTimer = setTimeout(() => {
+					if (!cancelled) setReloadCounter((c) => c + 1);
+				}, 90 * 60_000);
 			})
 			.catch((err: unknown) => {
 				if (cancelled) return;
@@ -103,6 +110,7 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 			});
 		return () => {
 			cancelled = true;
+			if (hardRefreshTimer) clearTimeout(hardRefreshTimer);
 		};
 	}, [conn, wsUrl, workspaceId, modId, modSummary, modRevision, reloadCounter]);
 

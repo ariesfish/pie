@@ -16,6 +16,7 @@ import {
 import { flattenExplorerTree } from "@/file-explorer/tree";
 import { useResourcesStore } from "@/stores/resources-store";
 import { useConnectionStore } from "@/stores/connection-store";
+import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { useTabsStore } from "@/stores/tabs-store";
 import { useSessionListStore } from "@/stores/session-list-store";
 import { RightRail } from "@/components/workspace/right-rail";
@@ -45,10 +46,15 @@ export function ExplorerPane({
 }
 
 function ResourcesList() {
-	const { theme } = useUnistyles();
+	const { t } = useTranslation();
 	const packages = useResourcesStore((s) => s.packages);
 	const skills = useResourcesStore((s) => s.skills);
 	const sessionId = useConnectionStore((s) => s.sessionId);
+	const conn = useConnectionStore((s) => s.conn);
+	const layoutSummaries = useDesktopLayoutStore((s) => s.layoutSummaries);
+	const activeLayoutId = useDesktopLayoutStore((s) => s.activeLayoutId);
+	const mods = useDesktopLayoutStore((s) => s.mods);
+	const switchAndBindLayout = useDesktopLayoutStore((s) => s.switchAndBindLayout);
 
 	useEffect(() => {
 		const ws = useWorkspaceStore.getState().workspaceId;
@@ -59,7 +65,46 @@ function ResourcesList() {
 
 	return (
 		<ScrollView style={styles.root} contentContainerStyle={styles.list}>
-			<Text style={styles.head}>{tShim("resources.packages")}</Text>
+			<Text style={styles.head}>{t("resources.layouts")}</Text>
+			{layoutSummaries.map((layout) => {
+				const active = layout.id === activeLayoutId;
+				return (
+					<Pressable
+						key={layout.id}
+						accessibilityRole="button"
+						accessibilityLabel={t("layout.switchTo", { name: layout.name })}
+						onPress={() => void switchAndBindLayout(conn, layout.id)}
+						style={({ pressed }) => [
+							styles.row,
+							active && styles.rowOn,
+							pressed && styles.rowPressed,
+						]}
+					>
+						<Text style={styles.rowText} numberOfLines={1}>
+							{layout.name}
+						</Text>
+						<Text style={styles.rowMeta}>
+							{t(`layout.tier.${layout.tier}` as never)}
+						</Text>
+					</Pressable>
+				);
+			})}
+			<Text style={styles.head}>{t("resources.mods")}</Text>
+			{mods.length === 0 ? (
+				<Text style={styles.dim}>—</Text>
+			) : (
+				mods.map((mod) => (
+					<View key={mod.id} style={styles.row}>
+						<Text style={styles.rowText} numberOfLines={1}>
+							{mod.name}
+						</Text>
+						<Text style={styles.rowMeta}>
+							{t(`layout.tier.${mod.tier}` as never)}
+						</Text>
+					</View>
+				))
+			)}
+			<Text style={styles.head}>{t("resources.packages")}</Text>
 			{packages.length === 0 ? (
 				<Text style={styles.dim}>—</Text>
 			) : (
@@ -70,7 +115,7 @@ function ResourcesList() {
 					</Text>
 				))
 			)}
-			<Text style={styles.head}>{tShim("resources.skills")}</Text>
+			<Text style={styles.head}>{t("resources.skills")}</Text>
 			{skills.map((s: SkillInfo) => (
 				<Text key={s.filePath} style={styles.row} numberOfLines={1}>
 					{s.name}
@@ -79,11 +124,6 @@ function ResourcesList() {
 			{skills.length === 0 && <Text style={styles.dim}>—</Text>}
 		</ScrollView>
 	);
-}
-
-function tShim(k: string): string {
-	const m = k.split(".");
-	return m[m.length - 1] ?? k;
 }
 
 function FileTree() {

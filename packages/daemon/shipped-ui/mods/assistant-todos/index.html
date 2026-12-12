@@ -75,6 +75,17 @@
     .row-title { flex: 1; word-break: break-word; }
     .time { font-size: 12px; color: var(--pie-foreground-muted, #4b5361); font-variant-numeric: tabular-nums; }
     .status { font-size: 12px; color: var(--pie-foreground-muted, #4b5361); }
+    .setup-banner {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--pie-border-strong, #d0d5dd);
+      background: var(--pie-surface-0, #ffffff);
+    }
+    .setup-banner.visible { display: flex; }
+    .setup-text { font-size: 12px; color: var(--pie-foreground-muted, #4b5361); margin: 0; }
   </style>
 </head>
 <body>
@@ -87,6 +98,11 @@
     <div class="form" id="add-form">
       <input type="text" id="todo-input" aria-label="New todo" placeholder="Add a task…" />
       <button type="button" class="primary" id="add-btn">Add</button>
+    </div>
+
+    <div class="setup-banner" id="enable-ext-banner">
+      <p class="setup-text">Enable the workspace Todos extension to sync tasks with Pi.</p>
+      <button type="button" id="enable-ext-btn">Enable Todos extension</button>
     </div>
 
     <div class="section-label">Tasks</div>

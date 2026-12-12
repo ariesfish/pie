@@ -59,6 +59,8 @@ export interface UiServiceOptions {
 	agentDir: string;
 	/** Resolves installed local paths of Pi Packages for the given workspace. */
 	listPackageDirs?: (workspaceDir?: string) => Promise<string[]>;
+	/** Returns whether project-level `.pi/pie/` layouts and Mods are trusted for a workspace. */
+	isProjectTrusted?: (workspaceDir: string) => boolean;
 }
 
 export interface ResolvedLayoutEntry {
@@ -185,6 +187,7 @@ export function validateModManifest(
 export class UiService {
 	private readonly shippedLayouts = new Map<string, DesktopLayoutDocument>();
 	private readonly shippedMods = new Map<string, ShippedModSpec>();
+	private readonly shippedExtensions = new Map<string, string>();
 	private readonly lastGoodLayouts = new Map<string, ResolvedLayoutEntry>();
 	private readonly lastGoodMods = new Map<string, UiModSummary>();
 	private readonly watchGroups = new Map<string, WatchGroup>();
@@ -233,6 +236,40 @@ export class UiService {
 				}
 			}
 		}
+		const extsDir = join(shippedRoot, "extensions");
+		if (existsSync(extsDir)) {
+			for (const file of readdirSync(extsDir).sort()) {
+				if (!file.endsWith(".js")) continue;
+				const id = file.slice(0, -".js".length);
+				if (!isSafeId(id)) continue;
+				this.shippedExtensions.set(id, join(extsDir, file));
+			}
+		}
+	}
+
+	/**
+	 * Copies an allowlisted shipped sample Pi extension (e.g. `assistant-todos`)
+	 * into `<workspace>/.pi/extensions/<id>.js` without overwriting an existing
+	 * user-edited copy. Rejects unknown ids and path traversal.
+	 */
+	installSampleExtension(
+		workspaceDir: string,
+		id: string,
+	): { id: string; installedPath: string; alreadyInstalled: boolean } {
+		if (!isSafeId(id) || !this.shippedExtensions.has(id)) {
+			throw new UiServiceError("not_found", `Unknown sample extension "${id}"`);
+		}
+		const srcPath = this.shippedExtensions.get(id)!;
+		if (!existsSync(srcPath)) {
+			throw new UiServiceError("not_found", `Sample extension file missing for "${id}"`);
+		}
+		const targetPath = join(resolve(workspaceDir), ".pi", "extensions", `${id}.js`);
+		if (existsSync(targetPath)) {
+			return { id, installedPath: targetPath, alreadyInstalled: true };
+		}
+		const source = readFileSync(srcPath, "utf8");
+		atomicWriteText(targetPath, source);
+		return { id, installedPath: targetPath, alreadyInstalled: false };
 	}
 
 	/** Register additional read-only shipped layouts (e.g. sample `assistant` in T-006). */
@@ -299,8 +336,8 @@ export class UiService {
 			errors,
 		);
 
-		// Tier 4 (highest): project (`<workspace>/.pi/pie/layouts/*.json`)
-		if (workspaceDir) {
+		// Tier 4 (highest): project (`<workspace>/.pi/pie/layouts/*.json`) — gated by project trust.
+		if (workspaceDir && this.projectUiAllowed(workspaceDir)) {
 			this.scanLayoutsDir(
 				join(this.projectPieDir(workspaceDir), "layouts"),
 				"project",
@@ -566,7 +603,7 @@ export class UiService {
 
 		this.scanModsDir(join(this.globalPieDir(), "mods"), "global", false, scopeKey, map, errors);
 
-		if (workspaceDir) {
+		if (workspaceDir && this.projectUiAllowed(workspaceDir)) {
 			this.scanModsDir(
 				join(this.projectPieDir(workspaceDir), "mods"),
 				"project",
@@ -746,7 +783,7 @@ export class UiService {
 			const bound = bindings[key]!;
 			if (resolvedLayouts.has(bound)) return bound;
 		}
-		const projectDefault = this.readProjectDefaultLayout(key);
+		const projectDefault = this.projectUiAllowed(key) ? this.readProjectDefaultLayout(key) : null;
 		if (projectDefault && resolvedLayouts.has(projectDefault)) {
 			return projectDefault;
 		}
@@ -854,6 +891,17 @@ export class UiService {
 			this.watchGroups.set(key, group);
 		}
 
+		const scheduleKind = (kind: UiChangedKind) => {
+			group!.pendingKinds.add(kind);
+			if (group!.timer) clearTimeout(group!.timer);
+			group!.timer = setTimeout(() => {
+				group!.timer = null;
+				const kinds = [...group!.pendingKinds];
+				group!.pendingKinds.clear();
+				void this.flushWatch(workspaceDir, kinds);
+			}, WATCH_DEBOUNCE_MS);
+		};
+
 		const dirsToWatch: Array<{ dir: string; defaultKind: UiChangedKind }> = [];
 		const globalDir = this.globalPieDir();
 		for (const [sub, kind] of [
@@ -870,25 +918,72 @@ export class UiService {
 
 		for (const item of dirsToWatch) {
 			if (group.watchedDirs.has(item.dir)) continue;
-			const activeGroup = group;
 			const watcher = this.watchDir(item.dir, (filename) => {
 				if (filename) {
 					const base = basename(filename);
 					if (base.endsWith(".error") || base.includes(".tmp-")) return;
 				}
-				activeGroup.pendingKinds.add(item.defaultKind);
-				if (activeGroup.timer) clearTimeout(activeGroup.timer);
-				activeGroup.timer = setTimeout(() => {
-					activeGroup.timer = null;
-					const kinds = [...activeGroup.pendingKinds];
-					activeGroup.pendingKinds.clear();
-					void this.flushWatch(workspaceDir, kinds);
-				}, WATCH_DEBOUNCE_MS);
+				scheduleKind(item.defaultKind);
 			});
 			if (watcher) {
-				activeGroup.watchedDirs.add(item.dir);
-				activeGroup.watchers.push(watcher);
+				group.watchedDirs.add(item.dir);
+				group.watchers.push(watcher);
 			}
+		}
+
+		// Watch existing parent directories non-recursively so newly created
+		// `.pi`, `pie`, `layouts`, or `mods` folders auto-attach recursive watchers.
+		const parentWatches: Array<{ dir: string; filter: (name: string | null) => boolean }> = [
+			{
+				dir: globalDir,
+				filter: (name) => name === null || name === "layouts" || name === "mods",
+			},
+		];
+		if (workspaceDir) {
+			const wsReal = resolve(workspaceDir);
+			const dotPi = join(wsReal, ".pi");
+			const pieDir = this.projectPieDir(wsReal);
+			parentWatches.push(
+				{ dir: wsReal, filter: (name) => name === null || name === ".pi" },
+				{ dir: dotPi, filter: (name) => name === null || name === "pie" },
+				{
+					dir: pieDir,
+					filter: (name) => name === null || name === "layouts" || name === "mods",
+				},
+			);
+		}
+		for (const pw of parentWatches) {
+			const parentWatchKey = `parent:${pw.dir}`;
+			if (!existsSync(pw.dir) || group.watchedDirs.has(parentWatchKey)) continue;
+			const watcher = this.watchDirShallow(pw.dir, (filename) => {
+				if (!pw.filter(filename)) return;
+				this.ensureWatch(workspaceDir);
+				if (filename === "layouts" || filename === null) scheduleKind("layouts");
+				if (filename === "mods" || filename === null) scheduleKind("mods");
+				if (filename === "pie" || filename === ".pi") {
+					scheduleKind("layouts");
+					scheduleKind("mods");
+				}
+			});
+			if (watcher) {
+				group.watchedDirs.add(parentWatchKey);
+				group.watchers.push(watcher);
+			}
+		}
+	}
+
+	private watchDirShallow(
+		dir: string,
+		onChange: (filename: string | null) => void,
+	): FSWatcher | null {
+		try {
+			const watcher = watch(dir, (_event, filename) => {
+				onChange(typeof filename === "string" ? filename : null);
+			});
+			watcher.on("error", () => {});
+			return watcher;
+		} catch {
+			return null;
 		}
 	}
 
@@ -943,6 +1038,42 @@ export class UiService {
 			workspaceId: workspaceDir,
 			kinds,
 			errors: [],
+		});
+	}
+
+	/**
+	 * Re-scans resolved layouts and Mods after a Pi Package install/remove/update
+	 * and broadcasts `ui.changed` so connected clients hot-reload package UI assets.
+	 */
+	private projectUiAllowed(workspaceDir: string): boolean {
+		return this.opts.isProjectTrusted ? this.opts.isProjectTrusted(workspaceDir) : true;
+	}
+
+	/**
+	 * Re-scans resolved layouts, Mods, and workspace default binding after a
+	 * project trust status change and broadcasts `ui.changed`.
+	 */
+	async notifyTrustChange(workspaceDir: string): Promise<void> {
+		const [layoutsRes, modsRes] = await Promise.all([
+			this.listLayouts(workspaceDir),
+			this.listMods(workspaceDir),
+		]);
+		this.broadcaster?.({
+			workspaceId: workspaceDir,
+			kinds: ["layouts", "mods", "binding"],
+			errors: [...layoutsRes.errors, ...modsRes.errors],
+		});
+	}
+
+	async notifyPackageChange(workspaceDir?: string): Promise<void> {
+		const [layoutsRes, modsRes] = await Promise.all([
+			this.listLayouts(workspaceDir),
+			this.listMods(workspaceDir),
+		]);
+		this.broadcaster?.({
+			workspaceId: workspaceDir,
+			kinds: ["layouts", "mods"],
+			errors: [...layoutsRes.errors, ...modsRes.errors],
 		});
 	}
 

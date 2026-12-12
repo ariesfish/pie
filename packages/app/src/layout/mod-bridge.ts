@@ -160,6 +160,21 @@ export async function handleModBridgeRequest(
 					.sendPrompt(text, delivery);
 				return { ok: true, data: { disposition } };
 			}
+			if (command === "ui.sampleExtension.install") {
+				if (!hasPerm("actions")) return { ok: false, error: "permission_denied:actions" };
+				if (!ctx.client || !ctx.workspaceId) return { ok: false, error: "not_connected" };
+				const id = typeof cmdArgs.id === "string" ? cmdArgs.id.trim() : "";
+				if (!id) return { ok: false, error: "invalid_args" };
+				try {
+					const data = await ctx.client.request("ui.sampleExtension.install", {
+						workspaceId: ctx.workspaceId,
+						id,
+					});
+					return { ok: true, data };
+				} catch (err) {
+					return { ok: false, error: err instanceof Error ? err.message : String(err) };
+				}
+			}
 			return { ok: false, error: `unknown_command:${command}` };
 		}
 

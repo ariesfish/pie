@@ -16,14 +16,17 @@
 
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { newId } from "@pie/protocol";
-import type { ExtDialogRequest } from "@pie/protocol";
+import type { ExtDialogRequest, ExtDialogSettledData } from "@pie/protocol";
 
 /** Default dialog timeout (P0): long enough for a user to open the app. */
 export const DEFAULT_DIALOG_TIMEOUT_MS = 180_000;
 
+export type DialogSettledSource = ExtDialogSettledData["source"];
+
 interface PendingDialog {
 	resolve: (value: string | boolean | undefined) => void;
 	timer: ReturnType<typeof setTimeout>;
+	cleanupAbort?: () => void;
 }
 
 export interface HostUiOptions {
@@ -33,12 +36,17 @@ export interface HostUiOptions {
 	emitExt: (ev: string, data: Record<string, unknown>) => void;
 	/** Emit a blocking dialog request and resolve when a client answers/cancels/times out. */
 	publishDialog: (request: ExtDialogRequest) => void;
+	/** Emit authoritative settlement when a dialog finishes via user, timeout, or dispose. */
+	publishDialogSettled?: (settled: ExtDialogSettledData) => void;
 }
 
 export class DialogRegistry {
 	private pending = new Map<string, PendingDialog>();
 
-	constructor(private readonly timeoutMs = DEFAULT_DIALOG_TIMEOUT_MS) {}
+	constructor(
+		private readonly timeoutMs = DEFAULT_DIALOG_TIMEOUT_MS,
+		private readonly onSettled?: (requestId: string, source: DialogSettledSource) => void,
+	) {}
 
 	private timeoutForMir(request: ExtDialogRequest): number {
 		return (
@@ -50,30 +58,63 @@ export class DialogRegistry {
 		);
 	}
 
+	private settleEntry(
+		requestId: string,
+		source: DialogSettledSource,
+		value: string | boolean | undefined,
+	): boolean {
+		const pending = this.pending.get(requestId);
+		if (!pending) return false;
+		this.pending.delete(requestId);
+		clearTimeout(pending.timer);
+		pending.cleanupAbort?.();
+		this.onSettled?.(requestId, source);
+		pending.resolve(value);
+		return true;
+	}
+
 	/** Wait for a daemon-side dialog answer. Publishes via `publish`. */
-	waitFor(request: ExtDialogRequest, publish: (r: ExtDialogRequest) => void): Promise<string | undefined> {
+	waitFor(
+		request: ExtDialogRequest,
+		publish: (r: ExtDialogRequest) => void,
+		signal?: AbortSignal,
+	): Promise<string | undefined> {
+		if (signal?.aborted) return Promise.resolve(undefined);
 		return new Promise<string | undefined>((resolve) => {
 			const timer = setTimeout(() => {
-				this.pending.delete(request.requestId);
-				resolve(undefined); // timeout -> cancel semantics (fail-safe)
+				this.settleEntry(request.requestId, "timeout", undefined);
 			}, this.timeoutForMir(request));
+			const onAbort = () => {
+				this.settleEntry(request.requestId, "dispose", undefined);
+			};
+			if (signal) signal.addEventListener("abort", onAbort, { once: true });
 			this.pending.set(request.requestId, {
 				resolve: (value) => resolve(typeof value === "string" ? value : undefined),
 				timer,
+				cleanupAbort: signal ? () => signal.removeEventListener("abort", onAbort) : undefined,
 			});
 			publish(request);
 		});
 	}
 
-	waitForBoolean(request: ExtDialogRequest, publish: (r: ExtDialogRequest) => void): Promise<boolean> {
+	waitForBoolean(
+		request: ExtDialogRequest,
+		publish: (r: ExtDialogRequest) => void,
+		signal?: AbortSignal,
+	): Promise<boolean> {
+		if (signal?.aborted) return Promise.resolve(false);
 		return new Promise<boolean>((resolve) => {
 			const timer = setTimeout(() => {
-				this.pending.delete(request.requestId);
-				resolve(false); // timeout -> confirm=false (fail-safe)
+				this.settleEntry(request.requestId, "timeout", false);
 			}, this.timeoutForMir(request));
+			const onAbort = () => {
+				this.settleEntry(request.requestId, "dispose", false);
+			};
+			if (signal) signal.addEventListener("abort", onAbort, { once: true });
 			this.pending.set(request.requestId, {
 				resolve: (value) => resolve(Boolean(value)),
 				timer,
+				cleanupAbort: signal ? () => signal.removeEventListener("abort", onAbort) : undefined,
 			});
 			publish(request);
 		});
@@ -81,29 +122,27 @@ export class DialogRegistry {
 
 	/** Apply a client response (ext.dialog.respond). Returns false when unknown/expired. */
 	respond(requestId: string, answer: { value?: string; confirmed?: boolean; cancelled?: boolean }): boolean {
-		const pending = this.pending.get(requestId);
-		if (!pending) return false;
-		this.pending.delete(requestId);
-		clearTimeout(pending.timer);
-		if (answer.cancelled) pending.resolve(undefined);
-		else if (answer.confirmed !== undefined) pending.resolve(answer.confirmed);
-		else pending.resolve(answer.value);
-		return true;
+		const resolved = answer.cancelled
+			? undefined
+			: answer.confirmed !== undefined
+				? answer.confirmed
+				: answer.value;
+		return this.settleEntry(requestId, "user", resolved);
 	}
 
 	/** Cancel all pending dialogs (session closed / daemon shutdown). */
 	cancelAll(): void {
-		for (const [id, p] of this.pending) {
-			clearTimeout(p.timer);
-			p.resolve(undefined);
-			this.pending.delete(id);
+		for (const id of [...this.pending.keys()]) {
+			this.settleEntry(id, "dispose", undefined);
 		}
 	}
 }
 
 export function createHostUiContext(opts: HostUiOptions): { ui: ExtensionUIContext; dialogs: DialogRegistry } {
-	const dialogs = new DialogRegistry();
 	const { sessionId } = opts;
+	const dialogs = new DialogRegistry(DEFAULT_DIALOG_TIMEOUT_MS, (requestId, source) => {
+		opts.publishDialogSettled?.({ sessionId, requestId, source });
+	});
 
 	const dialog = (
 		kind: ExtDialogRequest["kind"],
@@ -117,9 +156,9 @@ export function createHostUiContext(opts: HostUiOptions): { ui: ExtensionUIConte
 		options: string[],
 		dialogOpts?: { timeout?: number; signal?: AbortSignal },
 	): Promise<string | undefined> =>
-		dialogs.waitFor(dialog("select", { title, options, timeoutMs: dialogOpts?.timeout }), opts.publishDialog).then(
-			(v) => (typeof v === "string" ? v : undefined),
-		);
+		dialogs
+			.waitFor(dialog("select", { title, options, timeoutMs: dialogOpts?.timeout }), opts.publishDialog, dialogOpts?.signal)
+			.then((v) => (typeof v === "string" ? v : undefined));
 	const confirm = (
 		title: string,
 		message: string,
@@ -128,15 +167,16 @@ export function createHostUiContext(opts: HostUiOptions): { ui: ExtensionUIConte
 		dialogs.waitForBoolean(
 			dialog("confirm", { title, message, timeoutMs: dialogOpts?.timeout }),
 			opts.publishDialog,
+			dialogOpts?.signal,
 		);
 	const input = (
 		title: string,
 		placeholder?: string,
 		dialogOpts?: { timeout?: number; signal?: AbortSignal },
 	): Promise<string | undefined> =>
-		dialogs.waitFor(dialog("input", { title, placeholder, timeoutMs: dialogOpts?.timeout }), opts.publishDialog).then(
-			(v) => (typeof v === "string" ? v : undefined),
-		);
+		dialogs
+			.waitFor(dialog("input", { title, placeholder, timeoutMs: dialogOpts?.timeout }), opts.publishDialog, dialogOpts?.signal)
+			.then((v) => (typeof v === "string" ? v : undefined));
 	const editorDialog = (title: string, prefill?: string): Promise<string | undefined> =>
 		dialogs.waitFor(dialog("editor", { title, prefill }), opts.publishDialog).then((v) =>
 			typeof v === "string" ? v : undefined,

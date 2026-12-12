@@ -5,6 +5,13 @@
 
 export type UiResourceTier = "project" | "global" | "package" | "shipped";
 
+/** Signals explaining why a workspace requires explicit user trust before loading project configs. */
+export type ProjectTrustReason =
+	| "project_extensions"
+	| "project_layouts"
+	| "project_mods"
+	| "project_settings";
+
 export const UI_MOD_PERMISSIONS = [
 	"read_fs",
 	"write_fs",

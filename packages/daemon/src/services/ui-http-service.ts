@@ -15,6 +15,7 @@ const DEFAULT_MEDIA_TTL_MS = 5 * 60_000;
 const MAX_MEDIA_TTL_MS = 30 * 60_000;
 const DEFAULT_MOD_TTL_MS = 30 * 60_000;
 const MAX_MOD_TTL_MS = 2 * 60 * 60_000;
+const ABSOLUTE_TICKET_CAP_MS = 2 * 60 * 60_000;
 const MIN_TTL_MS = 10;
 
 export class UiHttpError extends Error {
@@ -31,7 +32,9 @@ interface MediaTicketRecord {
 	filePath: string;
 	mimeType: string;
 	size: number;
+	ttlMs: number;
 	expiresAt: number;
+	hardExpiresAt: number;
 }
 
 interface ModTicketRecord {
@@ -39,7 +42,9 @@ interface ModTicketRecord {
 	rootDir: string;
 	entry: string;
 	csp: string;
+	ttlMs: number;
 	expiresAt: number;
+	hardExpiresAt: number;
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -249,17 +254,22 @@ export class UiHttpService {
 
 	private pruneExpired(now = Date.now()): void {
 		for (const [k, v] of this.mediaTickets) {
-			if (v.expiresAt <= now) this.mediaTickets.delete(k);
+			if (v.expiresAt <= now || v.hardExpiresAt <= now) this.mediaTickets.delete(k);
 		}
 		for (const [k, v] of this.modTickets) {
-			if (v.expiresAt <= now) this.modTickets.delete(k);
+			if (v.expiresAt <= now || v.hardExpiresAt <= now) this.modTickets.delete(k);
 		}
+	}
+
+	private renewSliding(rec: { ttlMs: number; expiresAt: number; hardExpiresAt: number }, now: number): void {
+		rec.expiresAt = Math.min(rec.hardExpiresAt, now + rec.ttlMs);
 	}
 
 	issueMediaTicket(
 		workspaceDir: string,
 		relPath: string,
 		ttlMs = DEFAULT_MEDIA_TTL_MS,
+		hardMaxTtlMs?: number,
 	): UiMediaTicketResult {
 		this.pruneExpired();
 		if (!relPath || relPath.startsWith("/") || relPath.startsWith("\\") || relPath.includes("\0")) {
@@ -306,14 +316,22 @@ export class UiHttpService {
 		}
 
 		const clampedTtl = Math.max(MIN_TTL_MS, Math.min(MAX_MEDIA_TTL_MS, Math.round(ttlMs)));
-		const expiresAt = Date.now() + clampedTtl;
+		const now = Date.now();
+		const expiresAt = now + clampedTtl;
+		const hardSpan =
+			hardMaxTtlMs !== undefined
+				? Math.max(clampedTtl, Math.min(ABSOLUTE_TICKET_CAP_MS, Math.round(hardMaxTtlMs)))
+				: ABSOLUTE_TICKET_CAP_MS;
+		const hardExpiresAt = now + hardSpan;
 		const ticket = randomBytes(24).toString("base64url");
 		const mimeType = mimeTypeForPath(targetReal);
 		this.mediaTickets.set(ticket, {
 			filePath: targetReal,
 			mimeType,
 			size: st.size,
+			ttlMs: clampedTtl,
 			expiresAt,
+			hardExpiresAt,
 		});
 
 		return {
@@ -329,6 +347,7 @@ export class UiHttpService {
 		mod: UiModSummary,
 		daemonOrigin: string,
 		ttlMs = DEFAULT_MOD_TTL_MS,
+		hardMaxTtlMs?: number,
 	): UiModTicketResult {
 		this.pruneExpired();
 		if (!mod.sourceDir || !existsSync(mod.sourceDir)) {
@@ -341,7 +360,13 @@ export class UiHttpService {
 		}
 
 		const clampedTtl = Math.max(MIN_TTL_MS, Math.min(MAX_MOD_TTL_MS, Math.round(ttlMs)));
-		const expiresAt = Date.now() + clampedTtl;
+		const now = Date.now();
+		const expiresAt = now + clampedTtl;
+		const hardSpan =
+			hardMaxTtlMs !== undefined
+				? Math.max(clampedTtl, Math.min(ABSOLUTE_TICKET_CAP_MS, Math.round(hardMaxTtlMs)))
+				: ABSOLUTE_TICKET_CAP_MS;
+		const hardExpiresAt = now + hardSpan;
 		const ticket = randomBytes(24).toString("base64url");
 		const csp = buildModCsp(mod, daemonOrigin);
 		this.modTickets.set(ticket, {
@@ -349,7 +374,9 @@ export class UiHttpService {
 			rootDir: rootReal,
 			entry: mod.entry,
 			csp,
+			ttlMs: clampedTtl,
 			expiresAt,
+			hardExpiresAt,
 		});
 
 		const basePath = `/pie-mod/${ticket}/`;
@@ -406,14 +433,16 @@ export class UiHttpService {
 			res.end();
 			return;
 		}
-		this.pruneExpired();
+		const now = Date.now();
+		this.pruneExpired(now);
 		const ticket = rawTicket.trim();
 		const rec = this.mediaTickets.get(ticket);
-		if (!rec || rec.expiresAt <= Date.now()) {
+		if (!rec || rec.expiresAt <= now || rec.hardExpiresAt <= now) {
 			res.writeHead(401, { "content-type": "text/plain; charset=utf-8" });
 			res.end("invalid or expired media ticket");
 			return;
 		}
+		this.renewSliding(rec, now);
 
 		let size: number;
 		try {
@@ -493,16 +522,18 @@ export class UiHttpService {
 			res.end();
 			return;
 		}
-		this.pruneExpired();
+		const now = Date.now();
+		this.pruneExpired(now);
 		const slash = rest.indexOf("/");
 		const ticket = slash >= 0 ? rest.slice(0, slash) : rest;
 		const rawRel = slash >= 0 ? rest.slice(slash + 1) : "";
 		const rec = this.modTickets.get(ticket);
-		if (!rec || rec.expiresAt <= Date.now()) {
+		if (!rec || rec.expiresAt <= now || rec.hardExpiresAt <= now) {
 			res.writeHead(401, { "content-type": "text/plain; charset=utf-8" });
 			res.end("invalid or expired mod ticket");
 			return;
 		}
+		this.renewSliding(rec, now);
 
 		let decoded: string;
 		try {

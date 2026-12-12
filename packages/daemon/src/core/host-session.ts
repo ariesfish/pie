@@ -16,7 +16,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
 	newId,
 	type ConfigApplySessionResult,
@@ -72,7 +72,7 @@ export interface HostSessionOptions {
 	/** Permission card timeout. Default: PERMISSION_TIMEOUT_MS (10 min). */
 	permissionTimeoutMs?: number;
 	/** Whether project-level extensions/skills are trusted. Default: true for opened workspaces. */
-	projectTrusted?: boolean;
+	projectTrusted?: boolean | ((cwd: string) => boolean);
 }
 
 /** One attached client (daemon->client writer + presentation lock). */
@@ -162,12 +162,18 @@ export class HostSession {
 	/** Prompt/setModel must not interleave with a resource reload. */
 	private applyingConfig = false;
 	private readonly extensionsBound: Promise<void>;
+	private projectTrusted: boolean;
 
 	private constructor(
 		readonly session: AgentSession,
 		private readonly opts: HostSessionOptions & { cwd: string },
 		permissionGate: PermissionGate,
+		private readonly settingsManager: SettingsManager,
 	) {
+		this.projectTrusted =
+			typeof opts.projectTrusted === "function"
+				? opts.projectTrusted(opts.cwd)
+				: (opts.projectTrusted ?? true);
 		this.partialCoalescer = new PartialCoalescer((d) => this.emitDirect({ ev: "session.partial.delta", data: d }), 16);
 		this.bashCoalescer = new PartialCoalescer((d) => this.emitDirect({ ev: "session.tool.bashDelta", data: d as EventData<"session.tool.bashDelta"> }), 100);
 
@@ -176,6 +182,8 @@ export class HostSession {
 			emitExt: (ev, data) => this.emitDirect({ ev: ev as EventName, data: data as never }),
 			publishDialog: (request) =>
 				this.emitDirect({ ev: "session.ext.dialog", data: request as EventData<"session.ext.dialog"> }),
+			publishDialogSettled: (settled) =>
+				this.emitDirect({ ev: "session.ext.dialog.settled", data: settled }),
 		});
 		this.dialogs = dialogs;
 
@@ -215,9 +223,13 @@ export class HostSession {
 		}
 
 		const settingsManager = SettingsManager.create(cwd, agentDir);
+		const trusted =
+			typeof opts.projectTrusted === "function"
+				? opts.projectTrusted(cwd)
+				: (opts.projectTrusted ?? true);
 		// A workspace the user explicitly opened through the daemon is trusted
-		// unless explicitly overridden (e.g. untrusted-workspace tests).
-		settingsManager.setProjectTrusted(opts.projectTrusted ?? true);
+		// unless explicitly overridden or gated by ProjectTrustService.
+		settingsManager.setProjectTrusted(trusted);
 		// Late-bound holder: the gate publishes through the host once it exists.
 		const holder: { host?: HostSession } = {};
 		const gate = new PermissionGate({
@@ -243,9 +255,16 @@ export class HostSession {
 			resourceLoader,
 			sessionManager,
 		});
-		const host = new HostSession(created.session, { ...opts, cwd }, gate);
+		const host = new HostSession(created.session, { ...opts, cwd }, gate, settingsManager);
 		holder.host = host;
 		return host;
+	}
+
+	/** Update project trust on an open session and reload extensions if idle. */
+	async setProjectTrusted(trusted: boolean): Promise<Omit<ConfigApplySessionResult, "sessionId">> {
+		this.projectTrusted = trusted;
+		this.settingsManager.setProjectTrusted(trusted);
+		return this.applyConfig(["settings"]);
 	}
 
 	get sessionId(): string {
@@ -783,6 +802,16 @@ export class HostSession {
 		const registered = runner.getAllRegisteredTools().find((t) => t.definition.name === action);
 		if (!registered) {
 			throw new HostSessionError(`Extension action not found: ${action}`, "not_found");
+		}
+		if (!this.projectTrusted) {
+			const projectExtRoot = resolve(this.cwd, ".pi");
+			const extPath = registered.sourceInfo.path ? resolve(registered.sourceInfo.path) : "";
+			if (extPath.startsWith(`${projectExtRoot}/`) || extPath === projectExtRoot) {
+				throw new HostSessionError(
+					`Workspace "${this.cwd}" is not trusted to run project extension action "${action}"`,
+					"permission_denied",
+				);
+			}
 		}
 		const def = registered.definition;
 		const toolCallId = newId("act");

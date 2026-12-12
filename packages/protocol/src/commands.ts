@@ -13,6 +13,7 @@ import type { SessionSnapshot } from "./tree.js";
 import type {
 	ExtActionInfo,
 	ExtActionInvokeResult,
+	ProjectTrustReason,
 	UiDiagnosticError,
 	UiLayoutSummary,
 	UiMediaTicketResult,
@@ -145,7 +146,24 @@ export interface CommandMap {
 	/** Track a workspace and (re)check project trust. */
 	"workspace.open": {
 		args: { path: string };
-		result: { workspaceId: WorkspaceId; path: string; trusted: boolean | null; name: string };
+		result: {
+			workspaceId: WorkspaceId;
+			path: string;
+			trusted: boolean | null;
+			name: string;
+			/** Present when project-level extensions or `.pi/pie/` assets await user trust. */
+			pendingTrustReasons?: ProjectTrustReason[];
+		};
+	};
+	/** Persist explicit user trust (or revoke trust) for project-scoped extensions and `.pi/pie/` UI. */
+	"workspace.trust": {
+		args: { workspaceId: WorkspaceId; trusted: boolean };
+		result: {
+			workspaceId: WorkspaceId;
+			trusted: boolean;
+			pendingTrustReasons: ProjectTrustReason[];
+			reloadedSessions: number;
+		};
 	};
 	/** Git sub-repos directly under a workspace (project candidates for
 	 *  session creation and session grouping). */
@@ -546,6 +564,16 @@ export interface CommandMap {
 	"ui.mod.ticket": {
 		args: { workspaceId?: WorkspaceId; modId: string; ttlMs?: number };
 		result: UiModTicketResult;
+	};
+	/** Copy an allowlisted shipped sample Pi extension into `<workspace>/.pi/extensions/` and reload idle sessions. */
+	"ui.sampleExtension.install": {
+		args: { workspaceId: WorkspaceId; id: string };
+		result: {
+			id: string;
+			installedPath: string;
+			alreadyInstalled: boolean;
+			reloadedSessions: number;
+		};
 	};
 	/** List deterministic Extension Actions exposed by loaded Pi extensions on a session (excludes built-in shell tools). */
 	"ext.action.list": {

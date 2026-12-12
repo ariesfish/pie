@@ -211,4 +211,49 @@ describe("UiService — four-tier resolution, clone protection, fallback, and wa
 		}
 		expect(events.some((e) => e.kinds.includes("layouts"))).toBe(true);
 	});
+
+	it("broadcasts ui.changed for layouts and mods when notified of package changes", async () => {
+		const events: UiChangedData[] = [];
+		service.setBroadcaster((ev) => events.push(ev));
+
+		writeJson(join(pkgDir, "pie", "layouts", "pkg-board.json"), makeLayout("pkg-board", "Package Board"));
+		await service.notifyPackageChange(workspaceDir);
+
+		expect(events).toHaveLength(1);
+		expect(events[0]!.workspaceId).toBe(workspaceDir);
+		expect(events[0]!.kinds).toEqual(["layouts", "mods"]);
+	});
+
+	it("auto-attaches watchers when project .pi/pie/mods is created after ensureWatch", async () => {
+		const events: UiChangedData[] = [];
+		service.setBroadcaster((ev) => events.push(ev));
+		// Watch before `.pi/pie/mods` exists at all.
+		service.ensureWatch(workspaceDir);
+		await new Promise((resolve) => setTimeout(resolve, 60));
+
+		const modDir = join(workspaceDir, ".pi", "pie", "mods", "late-mod");
+		mkdirSync(modDir, { recursive: true });
+		writeJson(join(modDir, "mod.json"), { id: "late-mod", name: "Late Mod", entry: "index.html" });
+		writeFileSync(join(modDir, "index.html"), "<!doctype html><h1>Late</h1>", "utf8");
+
+		const deadline = Date.now() + 2500;
+		while (!events.some((e) => e.kinds.includes("mods")) && Date.now() < deadline) {
+			await new Promise((resolve) => setTimeout(resolve, 40));
+		}
+		expect(events.some((e) => e.kinds.includes("mods"))).toBe(true);
+	});
+
+	it("installs allowlisted shipped sample extensions without overwriting existing edits and rejects unknown ids", () => {
+		const first = service.installSampleExtension(workspaceDir, "assistant-todos");
+		expect(first.alreadyInstalled).toBe(false);
+		expect(existsSync(first.installedPath)).toBe(true);
+
+		writeFileSync(first.installedPath, "// user custom edit\n", "utf8");
+		const second = service.installSampleExtension(workspaceDir, "assistant-todos");
+		expect(second.alreadyInstalled).toBe(true);
+		expect(readFileSync(first.installedPath, "utf8")).toBe("// user custom edit\n");
+
+		expect(() => service.installSampleExtension(workspaceDir, "../secret")).toThrow(UiServiceError);
+		expect(() => service.installSampleExtension(workspaceDir, "nonexistent")).toThrow(UiServiceError);
+	});
 });

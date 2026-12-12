@@ -132,4 +132,68 @@ describe("Agent self-authoring UI loop (T-007): generated docs & headless valida
 		expect(badMod.errors.some((e) => e.includes("missing.html"))).toBe(true);
 		expect(badMod.errors.some((e) => e.includes("broken.js"))).toBe(true);
 	});
+
+	it("validates ES module syntax, warns on missing SDK script, and cross-checks Layout Mod references", () => {
+		// Valid ESM Mod without SDK script -> passes with explicit warning.
+		const esmOkDir = join(root, "esm-ok");
+		mkdirSync(esmOkDir, { recursive: true });
+		writeFileSync(
+			join(esmOkDir, "mod.json"),
+			JSON.stringify({ id: "esm-ok", name: "ESM OK", entry: "index.html" }),
+			"utf8",
+		);
+		writeFileSync(join(esmOkDir, "index.html"), "<!doctype html><script type='module' src='./mod.js'></script>", "utf8");
+		writeFileSync(join(esmOkDir, "mod.js"), "export const answer = 42;\n", "utf8");
+		const esmOk = validateUiPath(esmOkDir);
+		expect(esmOk.ok).toBe(true);
+		expect(esmOk.warnings.some((w) => w.includes("/pie-mod-sdk.js"))).toBe(true);
+
+		// Broken ESM Mod -> caught by Node native module checker instead of silently skipped.
+		const esmBadDir = join(root, "esm-bad");
+		mkdirSync(esmBadDir, { recursive: true });
+		writeFileSync(
+			join(esmBadDir, "mod.json"),
+			JSON.stringify({ id: "esm-bad", name: "ESM Bad", entry: "index.html" }),
+			"utf8",
+		);
+		writeFileSync(join(esmBadDir, "index.html"), "<!doctype html><script src='/pie-mod-sdk.js'></script>", "utf8");
+		writeFileSync(join(esmBadDir, "broken.mjs"), "export const broken = (1 + ;\n", "utf8");
+		const esmBad = validateUiPath(esmBadDir);
+		expect(esmBad.ok).toBe(false);
+		expect(esmBad.errors.some((e) => e.includes("broken.mjs"))).toBe(true);
+
+		// Layout referencing a missing Mod fails when workspace/agent context is given,
+		// while a layout referencing an existing shipped Mod (`media-preview`) passes.
+		const wsDir = join(root, "ws");
+		const layoutsDir = join(wsDir, ".pi", "pie", "layouts");
+		mkdirSync(layoutsDir, { recursive: true });
+		const missingModLayout = join(layoutsDir, "missing-mod.json");
+		writeFileSync(
+			missingModLayout,
+			JSON.stringify({
+				version: 1,
+				id: "missing-mod",
+				name: "Missing Mod",
+				root: { type: "block", id: "slot", content: { mod: "does-not-exist" } },
+			}),
+			"utf8",
+		);
+		const badRef = validateUiPath(missingModLayout, { workspaceDir: wsDir });
+		expect(badRef.ok).toBe(false);
+		expect(badRef.errors.some((e) => e.includes('unknown Mod "does-not-exist"'))).toBe(true);
+
+		const okRefLayout = join(layoutsDir, "shipped-ref.json");
+		writeFileSync(
+			okRefLayout,
+			JSON.stringify({
+				version: 1,
+				id: "shipped-ref",
+				name: "Shipped Ref",
+				root: { type: "block", id: "slot", content: { mod: "media-preview" } },
+			}),
+			"utf8",
+		);
+		const okRef = validateUiPath(okRefLayout, { workspaceDir: wsDir });
+		expect(okRef.ok).toBe(true);
+	});
 });

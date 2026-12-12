@@ -5,6 +5,8 @@
   const badgeEl = document.getElementById("session-badge");
   const addBtnEl = document.getElementById("add-btn");
   const inputEl = document.getElementById("todo-input");
+  const enableBannerEl = document.getElementById("enable-ext-banner");
+  const enableBtnEl = document.getElementById("enable-ext-btn");
 
   let items = [];
   let schedule = [
@@ -68,14 +70,34 @@
     try {
       const res = await window.pie.invokeAction("assistant_todos_list", {});
       const details = res && res.details;
+      if (enableBannerEl) enableBannerEl.classList.remove("visible");
       if (details && Array.isArray(details.items)) {
         items = details.items;
         renderTodos();
         statusEl.textContent = items.length + " task(s) synced via extension action";
       }
     } catch (err) {
-      statusEl.textContent = "Action unavailable: " + (err && err.message ? err.message : String(err));
+      const msg = err && err.message ? err.message : String(err);
+      if (msg.toLowerCase().includes("not found") || msg.includes("not_found")) {
+        if (enableBannerEl) enableBannerEl.classList.add("visible");
+        statusEl.textContent = "Todos extension not enabled in this workspace yet.";
+      } else {
+        statusEl.textContent = "Action unavailable: " + msg;
+      }
       renderTodos();
+    }
+  }
+
+  async function enableTodosExtension() {
+    if (enableBtnEl) enableBtnEl.disabled = true;
+    statusEl.textContent = "Enabling Todos extension…";
+    try {
+      await window.pie.run("ui.sampleExtension.install", { id: "assistant-todos" });
+      await refreshTodos();
+    } catch (err) {
+      statusEl.textContent = "Enable failed: " + (err && err.message ? err.message : String(err));
+    } finally {
+      if (enableBtnEl) enableBtnEl.disabled = false;
     }
   }
 
@@ -111,6 +133,11 @@
     }
   }
 
+  if (enableBtnEl) {
+    enableBtnEl.addEventListener("click", () => {
+      void enableTodosExtension();
+    });
+  }
   addBtnEl.addEventListener("click", () => {
     void addTodo(inputEl.value);
   });

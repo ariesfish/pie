@@ -16,6 +16,8 @@ export interface DaemonConfig {
 	permissionMode: "off" | "annotations" | "ask";
 	/** Permission card timeout ms. Default: 10 minutes. */
 	permissionTimeoutMs?: number;
+	/** Explicit opt-in for CI/automation: auto-trust project-level extensions and `.pi/pie/` UI. */
+	trustAllWorkspaces: boolean;
 }
 
 export function parseDaemonConfig(argv: string[]): DaemonConfig {
@@ -24,6 +26,7 @@ export function parseDaemonConfig(argv: string[]): DaemonConfig {
 		listenPort: 8760,
 		servePage: true,
 		permissionMode: "off",
+		trustAllWorkspaces: false,
 	};
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i] as string;
@@ -70,6 +73,9 @@ export function parseDaemonConfig(argv: string[]): DaemonConfig {
 				config.permissionTimeoutMs = value;
 				break;
 			}
+			case "--trust-all-workspaces":
+				config.trustAllWorkspaces = true;
+				break;
 			case "--help":
 			case "-h":
 				throw new DaemonUsageError(USAGE); // prints via catch path
@@ -92,6 +98,7 @@ Options:
   --no-page              Do not serve the built-in demo page at /
   --permission <mode>    off (default) | annotations | ask — tool approval cards
   --permission-timeout-ms <ms>  Approval card timeout (default 600000; timeout = deny)
+  --trust-all-workspaces Auto-trust project-level extensions and .pi/pie/ UI (for CI/automation)
 `;
 
 export class DaemonUsageError extends Error {

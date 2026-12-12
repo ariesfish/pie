@@ -19,6 +19,11 @@ function resetStore(conn: unknown = null): void {
 		timeline: [],
 		permissions: [],
 		permissionSelection: [],
+		dialogs: [],
+		extStatuses: {},
+		extTitle: null,
+		lastNotify: null,
+		pendingEditorText: null,
 		error: null,
 	});
 }
@@ -195,5 +200,88 @@ describe("session-scoped event routing", () => {
 		]);
 		expect(request).toHaveBeenNthCalledWith(1, "session.detach", { sessionId: "s1" });
 		expect(useConnectionStore.getState().sessionId).toBe("s2");
+	});
+
+	it("scopes extension UI events to the active session and handles optimistic dialog responses", async () => {
+		const request = vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("offline"));
+		resetStore({ request });
+
+		// Other session events must be ignored.
+		applyStoreEvent(
+			event("session.ext.dialog", {
+				sessionId: "s2",
+				requestId: "dlg-other",
+				kind: "confirm",
+				confirm: { title: "Other", message: "Ignore" },
+			}),
+		);
+		applyStoreEvent(
+			event("session.ext.notify", { sessionId: "s2", message: "Wrong session", notifyType: "info" }),
+		);
+		applyStoreEvent(event("session.ext.status", { sessionId: "s2", key: "k", text: "ignored" }));
+		applyStoreEvent(event("session.ext.title", { sessionId: "s2", title: "Other" }));
+		applyStoreEvent(event("session.ext.editorText", { sessionId: "s2", text: "nope" }));
+		expect(useConnectionStore.getState().dialogs).toEqual([]);
+		expect(useConnectionStore.getState().lastNotify).toBeNull();
+		expect(useConnectionStore.getState().extStatuses).toEqual({});
+		expect(useConnectionStore.getState().extTitle).toBeNull();
+		expect(useConnectionStore.getState().pendingEditorText).toBeNull();
+
+		// Active session events land cleanly.
+		applyStoreEvent(
+			event("session.ext.dialog", {
+				sessionId: "s1",
+				requestId: "dlg-1",
+				kind: "confirm",
+				confirm: { title: "Proceed?", message: "Run task" },
+			}),
+		);
+		applyStoreEvent(
+			event("session.ext.dialog", {
+				sessionId: "s1",
+				requestId: "dlg-2",
+				kind: "input",
+				input: { title: "Tag", placeholder: "v1" },
+			}),
+		);
+		applyStoreEvent(
+			event("session.ext.notify", { sessionId: "s1", message: "Heads up", notifyType: "warning" }),
+		);
+		applyStoreEvent(event("session.ext.status", { sessionId: "s1", key: "build", text: "watching" }));
+		applyStoreEvent(event("session.ext.title", { sessionId: "s1", title: "Sprint" }));
+		applyStoreEvent(event("session.ext.editorText", { sessionId: "s1", text: "/review" }));
+
+		expect(useConnectionStore.getState().dialogs.map((d) => d.requestId)).toEqual(["dlg-1", "dlg-2"]);
+		expect(useConnectionStore.getState().lastNotify?.message).toBe("Heads up");
+		expect(useConnectionStore.getState().extStatuses["s1:build"]?.text).toBe("watching");
+		expect(useConnectionStore.getState().extTitle).toBe("Sprint");
+		expect(useConnectionStore.getState().pendingEditorText?.text).toBe("/review");
+
+		// Clearing a status removes the entry.
+		applyStoreEvent(event("session.ext.status", { sessionId: "s1", key: "build" }));
+		expect(useConnectionStore.getState().extStatuses).toEqual({});
+
+		// Successful respondDialog removes optimistically.
+		await useConnectionStore.getState().respondDialog("dlg-1", { confirmed: true });
+		expect(request).toHaveBeenCalledWith("ext.dialog.respond", {
+			requestId: "dlg-1",
+			confirmed: true,
+		});
+		expect(useConnectionStore.getState().dialogs.map((d) => d.requestId)).toEqual(["dlg-2"]);
+
+		// Failed respondDialog restores the dialog so the user can retry.
+		await useConnectionStore.getState().respondDialog("dlg-2", { value: "v1" });
+		expect(useConnectionStore.getState().dialogs.map((d) => d.requestId)).toEqual(["dlg-2"]);
+		expect(useConnectionStore.getState().error).toBe("offline");
+
+		// Authoritative settled event removes the dialog.
+		applyStoreEvent(
+			event("session.ext.dialog.settled", {
+				sessionId: "s1",
+				requestId: "dlg-2",
+				source: "timeout",
+			}),
+		);
+		expect(useConnectionStore.getState().dialogs).toEqual([]);
 	});
 });

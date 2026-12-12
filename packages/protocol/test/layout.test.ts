@@ -4,8 +4,11 @@ import {
 	CODING_LAYOUT_METRICS,
 	LAYOUT_ESCAPE_SHORTCUT,
 	createCodingLayout,
+	emptyLayoutInteractionState,
 	findLayoutNode,
 	findLayoutTarget,
+	hasVisibleChatSurface,
+	hasVisibleSidebar,
 	isValidLayoutColor,
 	normalizeDesktopLayout,
 	normalizeShortcut,
@@ -198,5 +201,35 @@ describe("DesktopLayout schema and normalization", () => {
 				expect(result.errors.some((e) => e.includes(LAYOUT_ESCAPE_SHORTCUT))).toBe(true);
 			}
 		}
+	});
+
+	it("detects visible chat surfaces and sidebars across hidden ancestors and stack branches", () => {
+		const coding = createCodingLayout();
+		const empty = emptyLayoutInteractionState();
+		expect(hasVisibleChatSurface(coding, empty)).toBe(true);
+		expect(hasVisibleSidebar(coding, empty)).toBe(true);
+
+		expect(hasVisibleChatSurface(coding, { ...empty, hidden: { work: true } })).toBe(false);
+		expect(hasVisibleSidebar(coding, { ...empty, hidden: { sidebar: true } })).toBe(false);
+
+		const modOnly: DesktopLayoutDocument = {
+			version: 1,
+			id: "media-only",
+			name: "Media Only",
+			root: {
+				type: "stack",
+				id: "main_stack",
+				active: "canvas",
+				children: [
+					{ type: "block", id: "canvas", content: { mod: "media-preview" } },
+					{ type: "block", id: "chat", content: { builtin: "session" } },
+				],
+			},
+		};
+		expect(hasVisibleChatSurface(modOnly, empty)).toBe(false);
+		expect(hasVisibleSidebar(modOnly, empty)).toBe(false);
+		expect(
+			hasVisibleChatSurface(modOnly, { ...empty, activeStack: { main_stack: "chat" } }),
+		).toBe(true);
 	});
 });

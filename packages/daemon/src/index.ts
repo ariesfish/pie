@@ -39,6 +39,7 @@ const server = new DaemonServer({
 	piAgentDir: agentDir,
 	permissionMode: config.permissionMode,
 	permissionTimeoutMs: config.permissionTimeoutMs,
+	trustAllWorkspaces: config.trustAllWorkspaces,
 });
 
 const { host, port } = await server.start();

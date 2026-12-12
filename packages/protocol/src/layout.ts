@@ -856,3 +856,72 @@ export function resolveNodeState(
 
 	return { hidden, px, weight, activeChildId };
 }
+
+function isBlockOfKinds(
+	content: LayoutBlockContent,
+	kinds: ReadonlySet<BuiltinBlockKind>,
+): boolean {
+	return "builtin" in content && kinds.has(content.builtin);
+}
+
+/**
+ * Returns true when at least one visible node or floating overlay in the
+ * active desktop layout mounts any of the given built-in block kinds.
+ * Respects `hidden` overrides on ancestors and active children inside stacks.
+ */
+export function hasVisibleBuiltinBlock(
+	layout: DesktopLayoutDocument,
+	interaction: DesktopLayoutInteractionState,
+	kinds: readonly BuiltinBlockKind[],
+): boolean {
+	const targetKinds = new Set<BuiltinBlockKind>(kinds);
+
+	const walk = (node: LayoutNode): boolean => {
+		const resolved = resolveNodeState(node, interaction);
+		if (resolved.hidden) return false;
+
+		if (node.floating) {
+			for (const item of node.floating) {
+				const floatHidden = Object.hasOwn(interaction.hidden, item.id)
+					? Boolean(interaction.hidden[item.id])
+					: Boolean(item.hidden);
+				if (!floatHidden && isBlockOfKinds(item.content, targetKinds)) {
+					return true;
+				}
+			}
+		}
+
+		if (node.type === "block") {
+			return isBlockOfKinds(node.content, targetKinds);
+		}
+		if (node.type === "stack") {
+			const activeId = resolved.activeChildId ?? node.active;
+			const activeChild =
+				node.children.find((child) => child.id === activeId) ?? node.children[0];
+			return activeChild ? walk(activeChild) : false;
+		}
+		return node.children.some((child) => walk(child));
+	};
+
+	return walk(layout.root);
+}
+
+/**
+ * True when the active desktop layout currently renders a visible chat surface
+ * (`session` or `split_workspace`). When false, the host system overlay takes
+ * over rendering pending permission cards so Mod-triggered approvals never stall.
+ */
+export function hasVisibleChatSurface(
+	layout: DesktopLayoutDocument,
+	interaction: DesktopLayoutInteractionState,
+): boolean {
+	return hasVisibleBuiltinBlock(layout, interaction, ["session", "split_workspace"]);
+}
+
+/** True when the active desktop layout currently renders a visible `sidebar` block. */
+export function hasVisibleSidebar(
+	layout: DesktopLayoutDocument,
+	interaction: DesktopLayoutInteractionState,
+): boolean {
+	return hasVisibleBuiltinBlock(layout, interaction, ["sidebar"]);
+}

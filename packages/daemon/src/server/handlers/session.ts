@@ -11,6 +11,7 @@ export function registerSessionCommands(router: CommandRouter, deps: HandlerDeps
 			cwd,
 			mode: "new",
 			emit: (ev) => deps.forwardBySession(ev),
+			projectTrusted: (sessionCwd) => deps.trustService.isProjectTrusted(sessionCwd),
 			...permissionOptions(deps),
 		});
 		return { sessionId: host.sessionId, sessionFile: host.sessionFile };
@@ -25,6 +26,7 @@ export function registerSessionCommands(router: CommandRouter, deps: HandlerDeps
 				mode: "open",
 				sessionPath: path,
 				emit: (ev) => deps.forwardBySession(ev),
+				projectTrusted: (sessionCwd) => deps.trustService.isProjectTrusted(sessionCwd),
 				...permissionOptions(deps),
 			});
 		}

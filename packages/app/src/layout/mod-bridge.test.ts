@@ -186,4 +186,38 @@ describe("pie Mod Bridge contract", () => {
 		if (res.ok) expect((res.data as { action: string }).action).toBe("todos_list");
 		useConnectionStore.setState({ sessionId: null });
 	});
+
+	it("gates ui.sampleExtension.install behind actions permission and forwards to daemon", async () => {
+		const fakeClient = {
+			request: async (cmd: string, args: Record<string, unknown>) => {
+				if (cmd === "ui.sampleExtension.install") {
+					return {
+						id: args.id,
+						installedPath: "/ws/bridge/.pi/extensions/assistant-todos.js",
+						alreadyInstalled: false,
+						reloadedSessions: 1,
+					};
+				}
+				throw new Error(`unexpected ${cmd}`);
+			},
+		};
+		const denied = await handleModBridgeRequest(
+			{ mod: sampleMod, workspaceId: "/ws/bridge", wsUrl: "ws://127.0.0.1:8760", client: fakeClient as never },
+			"run",
+			{ command: "ui.sampleExtension.install", args: { id: "assistant-todos" } },
+		);
+		expect(denied).toEqual({ ok: false, error: "permission_denied:actions" });
+
+		const allowed = await handleModBridgeRequest(
+			{
+				mod: { ...sampleMod, permissions: ["actions"] },
+				workspaceId: "/ws/bridge",
+				wsUrl: "ws://127.0.0.1:8760",
+				client: fakeClient as never,
+			},
+			"run",
+			{ command: "ui.sampleExtension.install", args: { id: "assistant-todos" } },
+		);
+		expect(allowed.ok).toBe(true);
+	});
 });

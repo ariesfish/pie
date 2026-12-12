@@ -7,6 +7,7 @@ import type { PackageService } from "../../services/package-service.js";
 import type { ConfigService } from "../../services/config-service.js";
 import type { UiService } from "../../services/ui-service.js";
 import type { UiHttpService } from "../../services/ui-http-service.js";
+import type { ProjectTrustService } from "../../services/project-trust-service.js";
 import type { PermissionMode } from "../../pi/permissions.js";
 
 /** One session-scoped wire event (the server adds no envelope here). */
@@ -27,6 +28,7 @@ export interface HandlerDeps {
 	configService: ConfigService;
 	uiService: UiService;
 	uiHttpService: UiHttpService;
+	trustService: ProjectTrustService;
 	daemonOrigin: () => string;
 	piVersion: string;
 	piAgentDir: string;
@@ -34,6 +36,7 @@ export interface HandlerDeps {
 	permissionTimeoutMs?: number;
 	attachedClients: () => number;
 	broadcast: (sessionId: string, ev: EventName, data: unknown) => void;
+	broadcastAll: (ev: EventName, data: unknown) => void;
 	forwardBySession: (ev: SessionEvent) => void;
 	getCatalogRuntime: () => Promise<(() => ReturnType<HostSession["models"]>) | null>;
 	/** Drop memoized config-derived state after a successful config write. */

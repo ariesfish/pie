@@ -74,11 +74,42 @@ export function registerWorkspaceCommands(router: CommandRouter, deps: HandlerDe
 			);
 		}
 		deps.registry.rememberWorkspace(path);
+		const trust = deps.trustService.evaluate(path);
 		return {
 			workspaceId: path,
 			path,
 			name: path.split("/").filter(Boolean).pop() ?? path,
-			trusted: true as boolean | null,
+			trusted: trust.trusted as boolean | null,
+			...(trust.requiresPrompt ? { pendingTrustReasons: trust.reasons } : {}),
+		};
+	});
+
+	router.register("workspace.trust", async (args) => {
+		const workspaceId = requiredString(args, "workspaceId");
+		if (typeof args["trusted"] !== "boolean") {
+			throw new HostSessionError("trusted must be a boolean", "invalid_args");
+		}
+		const trusted = args["trusted"] as boolean;
+		const status = deps.trustService.setTrusted(workspaceId, trusted);
+		let reloadedSessions = 0;
+		for (const host of deps.registry.open) {
+			if (host.cwd === workspaceId || host.cwd.startsWith(`${workspaceId}/`)) {
+				const res = await host.setProjectTrusted(status.trusted);
+				if (res.status === "applied") reloadedSessions += 1;
+			}
+		}
+		await deps.uiService.notifyTrustChange(workspaceId);
+		const pendingTrustReasons = status.requiresPrompt ? status.reasons : [];
+		deps.broadcastAll("workspace.trust.changed", {
+			workspaceId,
+			trusted: status.trusted,
+			pendingTrustReasons,
+		});
+		return {
+			workspaceId,
+			trusted: status.trusted,
+			pendingTrustReasons,
+			reloadedSessions,
 		};
 	});
 

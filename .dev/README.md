@@ -33,7 +33,7 @@ pi-dev-mode 约定：`.dev/` 是 agent 的工作区，不是产品源码。目�
 - **`README.md` 与 `feature-*` 入库**：需求契约（`spec.md`）、切片图（`plan.md`）、检查单（`todo.md`）随 git 走，便于跨设备续跑与同仓评审。
 - **`lifecycle/`、`audit/`、`inbox/` 不入库**：本地门控账本、临时证据截图、过程台账属于易变/大体积临时产物，不污染提交历史。
 
-当前 feature：`feature-workbench-hardening/`（工作台加固：宿主覆盖层、布局发现与管理、运行态韧性、项目信任门控与打包验收，`T-001` ~ `T-005`）；已完成前置 feature：`feature-composable-ui/`（`T-001` ~ `T-007`）。
+当前 feature：`feature-pi-native-governance/`（Pi 原生能力、安全治理面板与 SDK 1.10 升级，`T-001` ~ `T-005`）；已完成前置 feature：`feature-workbench-hardening/`（`T-001` ~ `T-005`）、`feature-composable-ui/`（`T-001` ~ `T-007`）。
 
 ## 常用命令
 

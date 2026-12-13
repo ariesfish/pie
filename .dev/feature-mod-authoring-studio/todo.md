@@ -1,6 +1,6 @@
 # Todo — AI-Driven Mod Authoring Studio & Clip Studio Showcase
 
-Triage: T-001..T-004 are `(done)`; T-005 is `(ready-for-human)` awaiting owner visual sign-off.
+Triage: all tickets T-001..T-005 are `(done)` with owner sign-off.
 Feature namespace: `feature-mod-authoring-studio/T-001` … `T-005`.
 
 ## T-001 (done)
@@ -29,8 +29,8 @@ Feature namespace: `feature-mod-authoring-studio/T-001` … `T-005`.
 - [x] Add shipped `clip-studio` layout (`packages/daemon/shipped-ui/layouts/clip-studio.json`) with verified dark-canvas contrast and light-paper host chrome
 - [x] Unit tests + `npm run ui:check` + `npm run check`
 
-## T-005 (ready-for-human)
+## T-005 (done)
 - [x] Extend `scripts/pie-smoke.mts` and `scripts/ui-walkthrough.mjs` with `A1`–`A4` assertions (59 total)
 - [x] Run full `npm run typecheck`, `npx vitest run`, `npm run ui:check`, `npm run smoke`, `npm run ui-walkthrough -- --shots .dev/audit/evidence/feature-mod-authoring-studio`
 - [x] Rebuild Electron `Pie.app` and verify `npm run pack:smoke -w @pie/desktop` (`PIE_SMOKE=1` + `PIE_SMOKE_UI=1`)
-- [ ] Owner HITL visual & ergonomic sign-off on captured screenshots
+- [x] Owner HITL visual & ergonomic sign-off on captured screenshots (approved 2026-12-13)

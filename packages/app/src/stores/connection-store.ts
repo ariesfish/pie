@@ -1,12 +1,13 @@
 // Zustand store pattern mirrors paseo/packages/app/src/stores/* (Apache-2.0).
 // Data sources are Pie-specific: PieConnection + SessionTreeStore + the pie
-// protocol event stream. The tree instance mutates in place, so consumers
-// read `revision` to re-derive the timeline.
+// protocol event stream. Supports a ref-counted multi-session concurrent pool
+// (feature-multi-session-layouts/T-001) while projecting the focused session
+// onto top-level flat fields for full backward compatibility.
 import { useMemo } from "react";
 import { create } from "zustand";
 import { Platform } from "react-native";
 
-import { PieConnection, SessionTreeStore } from "@pie/client";
+import { GapDetectedError, PieConnection, SessionTreeStore } from "@pie/client";
 import { createWsTransportFactory } from "@pie/client/ws";
 import type {
 	ContextUsage,
@@ -28,13 +29,32 @@ export type ConnectionStatus = "idle" | "connecting" | "connected" | "failed" | 
 export type SendDisposition = "queued" | "busy-confirmed" | "rejected";
 
 /**
- * Events that describe the sidebar/list rather than the open transcript. They
+ * Events that describe the sidebar/list rather than an open transcript. They
  * arrive for sessions this client is not attached to and must not be filtered
- * by the active session id.
+ * by subscribed session ids.
  */
 const LIST_LEVEL_EVENTS = new Set<string>(["session.summary.updated", "session.renamed"]);
 
-const tree = new SessionTreeStore();
+/** Per-session authoritative tree stores, keyed by sessionId. */
+const sessionTrees = new Map<string, SessionTreeStore>();
+
+/** Deduplicates concurrent `session.attach` calls per sessionId. */
+const pendingAttaches = new Map<string, Promise<void>>();
+
+function getOrCreateSessionTree(sessionId: string): SessionTreeStore {
+	let instance = sessionTrees.get(sessionId);
+	if (!instance) {
+		instance = new SessionTreeStore();
+		sessionTrees.set(sessionId, instance);
+	}
+	return instance;
+}
+
+/** Test-only helper to clear the in-memory tree/attach pools between runs. */
+export function resetSessionPoolForTests(): void {
+	sessionTrees.clear();
+	pendingAttaches.clear();
+}
 
 /** One right-rail activity record; labels live in the UI, not the store. */
 export type ActivityKind = "run" | "tool" | "toolDone" | "queue" | "permission";
@@ -90,52 +110,253 @@ export interface PendingEditorText {
 	text: string;
 }
 
-let extEventSeq = 0;
+export interface SessionWidgetRecord {
+	sessionId: string;
+	key: string;
+	lines: string[];
+	placement?: string;
+}
 
-interface ConnectionState {
-	status: ConnectionStatus;
-	conn: PieConnection | null;
-	/** Daemon WebSocket URL (used to derive local HTTP origin; token is never stored here). */
-	wsUrl: string | null;
-	sessionId: string | null;
-	/** Bumped whenever the shared tree mutates; derive timelines off this. */
+export interface SessionRuntimeData {
 	revision: number;
-	/** Older-entry cursor for the active branch (session.entries). */
 	olderHistory: OlderHistoryState;
 	streaming: boolean;
 	deltaText: string;
 	deltaKind: "text" | "thinking" | "toolArgs" | null;
 	queue: { steering: string[]; followUp: string[] };
 	usage: ContextUsage | null;
+	widgets: Record<string, SessionWidgetRecord>;
+	timeline: ActivityItem[];
+	toolCalls: Record<string, ToolCallRecord>;
+	permissions: PermissionCard[];
+	permissionSelection: string[];
+	dialogs: ExtDialogData[];
+	extStatuses: Record<string, ExtStatusEntry>;
+	extTitle: string | null;
+	lastNotify: ExtNotifyRecord | null;
+	pendingEditorText: PendingEditorText | null;
+}
+
+export interface SessionRuntimeSlice extends SessionRuntimeData {
+	sessionId: string;
+	/** Number of active mounted UI surfaces (layout slots / split panes) holding this session. */
+	refCount: number;
+	/** True while this client maintains an active daemon attachment for this session. */
+	attached: boolean;
+	/** Optional disk path retained for reconnect re-attach. */
+	sessionPath?: string;
+}
+
+const EMPTY_OLDER_HISTORY: OlderHistoryState = Object.freeze({
+	hasMore: false,
+	cursor: null,
+	loading: false,
+});
+
+const EMPTY_QUEUE = Object.freeze({
+	steering: [] as string[],
+	followUp: [] as string[],
+});
+
+const EMPTY_SESSION_RUNTIME: SessionRuntimeData = Object.freeze({
+	revision: 0,
+	olderHistory: EMPTY_OLDER_HISTORY,
+	streaming: false,
+	deltaText: "",
+	deltaKind: null,
+	queue: EMPTY_QUEUE,
+	usage: null,
+	widgets: Object.freeze({}),
+	timeline: Object.freeze([]) as unknown as ActivityItem[],
+	toolCalls: Object.freeze({}),
+	permissions: Object.freeze([]) as unknown as PermissionCard[],
+	permissionSelection: Object.freeze([]) as unknown as string[],
+	dialogs: Object.freeze([]) as unknown as ExtDialogData[],
+	extStatuses: Object.freeze({}),
+	extTitle: null,
+	lastNotify: null,
+	pendingEditorText: null,
+});
+
+function createEmptyRuntimeData(revision = 0): SessionRuntimeData {
+	return {
+		revision,
+		olderHistory: { hasMore: false, cursor: null, loading: false },
+		streaming: false,
+		deltaText: "",
+		deltaKind: null,
+		queue: { steering: [], followUp: [] },
+		usage: null,
+		widgets: {},
+		timeline: [],
+		toolCalls: {},
+		permissions: [],
+		permissionSelection: [],
+		dialogs: [],
+		extStatuses: {},
+		extTitle: null,
+		lastNotify: null,
+		pendingEditorText: null,
+	};
+}
+
+function createEmptySessionSlice(
+	sessionId: string,
+	opts?: { refCount?: number; attached?: boolean; sessionPath?: string; revision?: number },
+): SessionRuntimeSlice {
+	return {
+		sessionId,
+		...createEmptyRuntimeData(opts?.revision ?? 0),
+		refCount: opts?.refCount ?? 0,
+		attached: opts?.attached ?? false,
+		...(opts?.sessionPath ? { sessionPath: opts.sessionPath } : {}),
+	};
+}
+
+function extractTopLevelRuntime(st: ConnectionState): SessionRuntimeData {
+	return {
+		revision: st.revision,
+		olderHistory: st.olderHistory,
+		streaming: st.streaming,
+		deltaText: st.deltaText,
+		deltaKind: st.deltaKind,
+		queue: st.queue,
+		usage: st.usage,
+		widgets: st.widgets,
+		timeline: st.timeline,
+		toolCalls: st.toolCalls,
+		permissions: st.permissions,
+		permissionSelection: st.permissionSelection,
+		dialogs: st.dialogs,
+		extStatuses: st.extStatuses,
+		extTitle: st.extTitle,
+		lastNotify: st.lastNotify,
+		pendingEditorText: st.pendingEditorText,
+	};
+}
+
+function readRuntimeSlice(st: ConnectionState, sid: string): SessionRuntimeSlice {
+	const existing = Object.hasOwn(st.sessionsById, sid) ? st.sessionsById[sid] : undefined;
+	if (sid === st.sessionId) {
+		return {
+			sessionId: sid,
+			...extractTopLevelRuntime(st),
+			refCount: existing?.refCount ?? 0,
+			attached: existing?.attached ?? true,
+			...(existing?.sessionPath ? { sessionPath: existing.sessionPath } : {}),
+		};
+	}
+	return existing ?? createEmptySessionSlice(sid);
+}
+
+function writeRuntimeSlice(
+	st: ConnectionState,
+	sid: string,
+	nextSlice: SessionRuntimeSlice,
+): Partial<ConnectionState> {
+	const nextMap = {
+		...st.sessionsById,
+		[sid]: nextSlice,
+	};
+	if (sid === st.sessionId) {
+		return {
+			sessionsById: nextMap,
+			revision: nextSlice.revision,
+			olderHistory: nextSlice.olderHistory,
+			streaming: nextSlice.streaming,
+			deltaText: nextSlice.deltaText,
+			deltaKind: nextSlice.deltaKind,
+			queue: nextSlice.queue,
+			usage: nextSlice.usage,
+			widgets: nextSlice.widgets,
+			timeline: nextSlice.timeline,
+			toolCalls: nextSlice.toolCalls,
+			permissions: nextSlice.permissions,
+			permissionSelection: nextSlice.permissionSelection,
+			dialogs: nextSlice.dialogs,
+			extStatuses: nextSlice.extStatuses,
+			extTitle: nextSlice.extTitle,
+			lastNotify: nextSlice.lastNotify,
+			pendingEditorText: nextSlice.pendingEditorText,
+		};
+	}
+	return { sessionsById: nextMap };
+}
+
+function isSessionSubscribed(st: ConnectionState, sid: string): boolean {
+	if (sid === st.sessionId) return true;
+	if (pendingAttaches.has(sid)) return true;
+	const slice = Object.hasOwn(st.sessionsById, sid) ? st.sessionsById[sid] : undefined;
+	return Boolean(slice && slice.refCount > 0);
+}
+
+/**
+ * Stable, allocation-free selector helper for reading a specific session's
+ * runtime slice (defaults to the focused session). Safe inside React 19 /
+ * `useSyncExternalStore` selectors because it returns existing references.
+ */
+export function getSessionRuntime(
+	state: ConnectionState,
+	targetSessionId?: string | null,
+): SessionRuntimeData {
+	const effectiveId = targetSessionId ?? state.sessionId;
+	if (!effectiveId) return EMPTY_SESSION_RUNTIME;
+	if (effectiveId === state.sessionId) return state;
+	return Object.hasOwn(state.sessionsById, effectiveId)
+		? state.sessionsById[effectiveId]!
+		: EMPTY_SESSION_RUNTIME;
+}
+
+/**
+ * Returns every currently subscribed/attached session's slice (including the
+ * focused session even when created directly via test `setState`).
+ */
+export function collectActiveSessionSlices(state: ConnectionState): SessionRuntimeSlice[] {
+	const out: SessionRuntimeSlice[] = [];
+	const seen = new Set<string>();
+	if (state.sessionId) {
+		out.push(readRuntimeSlice(state, state.sessionId));
+		seen.add(state.sessionId);
+	}
+	for (const [sid, slice] of Object.entries(state.sessionsById)) {
+		if (seen.has(sid)) continue;
+		if (slice.refCount > 0) {
+			out.push(slice);
+			seen.add(sid);
+		}
+	}
+	return out;
+}
+
+let extEventSeq = 0;
+
+export interface ConnectionState extends SessionRuntimeData {
+	status: ConnectionStatus;
+	conn: PieConnection | null;
+	/** Daemon WebSocket URL (used to derive local HTTP origin; token is never stored here). */
+	wsUrl: string | null;
+	/** Currently focused session ID (drives right-rail inspector, header, and default actions). */
+	sessionId: string | null;
+	/** Concurrent multi-session pool keyed by sessionId (ADR-0009). */
+	sessionsById: Record<string, SessionRuntimeSlice>;
 	error: string | null;
-	/** ext widgets keyed by session+key (typed-widget surfaces, P2c). */
-	widgets: Record<string, { sessionId: string; key: string; lines: string[]; placement?: string }>;
 	/** Model catalog (models.list). */
 	models: ModelCatalogItem[];
 	/** Per-new-session picks applied on session.create. */
 	pendingModel: ModelRef | null;
 	pendingThinking: ThinkingLevel | null;
-	/** Right-rail event timeline (ring buffer). */
-	timeline: ActivityItem[];
-	/** Tool calls keyed by toolCallId; nested calls link via parentToolCallId. */
-	toolCalls: Record<string, ToolCallRecord>;
-	/** Pending permission requests for the active session (T-014, batchable);
-	 * arrival order; session.permission.settled prunes authoritatively. */
-	permissions: PermissionCard[];
-	/** requestIds selected for batch approval (subset of permissions). */
-	permissionSelection: string[];
-	/** Pending blocking Pi extension dialogs for the active session (arrival order). */
-	dialogs: ExtDialogData[];
-	/** Persistent status items emitted via `session.ext.status`, keyed by session+key. */
-	extStatuses: Record<string, ExtStatusEntry>;
-	/** Window title override emitted via `session.ext.title` for the active session. */
-	extTitle: string | null;
-	/** Most recent `session.ext.notify` for the active session (consumed by HostSystemOverlay). */
-	lastNotify: ExtNotifyRecord | null;
-	/** Pending `session.ext.editorText` injection (consumed by Composer). */
-	pendingEditorText: PendingEditorText | null;
 
 	connect: (wsUrl: string, token: string) => Promise<void>;
+	/** Create a new session on daemon, optionally focusing it without detaching pinned slots. */
+	createSession: (
+		workspace: string,
+		opts?: {
+			model?: ModelRef;
+			thinkingLevel?: ThinkingLevel;
+			projectPath?: string;
+			focus?: boolean;
+		},
+	) => Promise<string | null>;
 	startSession: (
 		workspace: string,
 		opts?: {
@@ -151,6 +372,12 @@ interface ConnectionState {
 	setPendingThinking: (level: ThinkingLevel | null) => void;
 	applySessionPreset: (sessionId: string) => Promise<void>;
 	disconnect: () => Promise<void>;
+	/** Ref-counted attach for a mounted layout slot or split pane (never detaches other sessions). */
+	acquireSession: (sessionId: string, sessionPath?: string) => Promise<void>;
+	/** Decrements ref-count and detaches from daemon only when unmounted and unfocused. */
+	releaseSession: (sessionId: string) => Promise<void>;
+	/** Shifts focused session (top-level projection) without detaching other mounted slots. */
+	focusSession: (sessionId: string, sessionPath?: string) => Promise<void>;
 	/** Switch the chat surface to another session. Passes the session file
 	 * path when known so the daemon can open disk sessions (TUI/CLI-created)
 	 * the daemon does not already hold in memory. */
@@ -159,29 +386,30 @@ interface ConnectionState {
 		text: string,
 		delivery: "auto" | "steer" | "followUp",
 		images?: { data: string; mimeType: string }[],
+		targetSessionId?: string | null,
 	) => Promise<SendDisposition>;
-	abortRun: () => Promise<void>;
+	abortRun: (targetSessionId?: string | null) => Promise<void>;
 	/** Answer one pending permission request (single-card path, W4c). */
 	respondPermission: (requestId: string, decision: PermissionDecision) => Promise<void>;
 	/** Batch-settle many pending requests with one decision (T-014). */
 	respondPermissions: (requestIds: string[], decision: PermissionDecision) => Promise<void>;
 	/** Selection lifecycle for batch approval. */
-	togglePermissionSelection: (requestId: string) => void;
-	selectAllPermissions: () => void;
-	clearPermissionSelection: () => void;
+	togglePermissionSelection: (requestId: string, targetSessionId?: string | null) => void;
+	selectAllPermissions: (targetSessionId?: string | null) => void;
+	clearPermissionSelection: (targetSessionId?: string | null) => void;
 	/** Answer or cancel one pending Pi extension dialog (`ext.dialog.respond`). */
 	respondDialog: (requestId: string, answer: DialogAnswer) => Promise<void>;
 	/** Clear pending editor text after Composer applies it. */
-	clearPendingEditorText: () => void;
+	clearPendingEditorText: (targetSessionId?: string | null) => void;
 	/** Prefill Composer draft text (reuses pendingEditorText single source of truth). */
-	prefillComposer: (text: string) => void;
+	prefillComposer: (text: string, targetSessionId?: string | null) => void;
 	clearError: () => void;
 	/** Load one older page and prepend it; false when there is nothing to do. */
-	loadOlderEntries: () => Promise<boolean>;
-	/** Rewind the active session to an entry (same file, Pi navigate semantics). */
-	navigateToEntry: (entryId: string) => Promise<void>;
+	loadOlderEntries: (targetSessionId?: string | null) => Promise<boolean>;
+	/** Rewind a session to an entry (same file, Pi navigate semantics). */
+	navigateToEntry: (entryId: string, targetSessionId?: string | null) => Promise<void>;
 	/** Fork at an entry into a new session and make it the active one. */
-	forkAtEntry: (entryId: string) => Promise<string | null>;
+	forkAtEntry: (entryId: string, targetSessionId?: string | null) => Promise<string | null>;
 }
 
 export interface SessionTreeView {
@@ -193,7 +421,7 @@ export interface SessionTreeView {
 
 export type PermissionDecision = "allow" | "allowSession" | "deny";
 
-/** One pending permission card (active session only). */
+/** One pending permission card. */
 export interface PermissionCard {
 	sessionId: string;
 	requestId: string;
@@ -204,32 +432,70 @@ export interface PermissionCard {
 	timeoutMs: number;
 }
 
+function findPermissionOwner(
+	state: ConnectionState,
+	requestId: string,
+): { sessionId: string; card: PermissionCard } | null {
+	const focusedCard = state.permissions.find((c) => c.requestId === requestId);
+	if (focusedCard) {
+		return { sessionId: focusedCard.sessionId || state.sessionId || "", card: focusedCard };
+	}
+	for (const [sid, slice] of Object.entries(state.sessionsById)) {
+		const card = slice.permissions.find((c) => c.requestId === requestId);
+		if (card) return { sessionId: sid, card };
+	}
+	return null;
+}
+
+function findDialogOwner(
+	state: ConnectionState,
+	requestId: string,
+): { sessionId: string; dialog: ExtDialogData } | null {
+	const focusedDialog = state.dialogs.find((d) => d.requestId === requestId);
+	if (focusedDialog) {
+		return { sessionId: focusedDialog.sessionId || state.sessionId || "", dialog: focusedDialog };
+	}
+	for (const [sid, slice] of Object.entries(state.sessionsById)) {
+		const dialog = slice.dialogs.find((d) => d.requestId === requestId);
+		if (dialog) return { sessionId: sid, dialog };
+	}
+	return null;
+}
+
+async function attachSessionOnWire(
+	conn: PieConnection,
+	sessionId: string,
+	sessionPath?: string,
+): Promise<void> {
+	const inflight = pendingAttaches.get(sessionId);
+	if (inflight) return inflight;
+	const promise = conn
+		.request("session.attach", {
+			sessionId,
+			as: "readwrite",
+			...(sessionPath ? { path: sessionPath } : {}),
+		})
+		.then(() => undefined)
+		.finally(() => {
+			if (pendingAttaches.get(sessionId) === promise) {
+				pendingAttaches.delete(sessionId);
+			}
+		});
+	pendingAttaches.set(sessionId, promise);
+	return promise;
+}
+
 export const useConnectionStore = create<ConnectionState>((set, get) => ({
 	status: "idle",
 	conn: null,
 	wsUrl: null,
 	sessionId: null,
-	revision: 0,
-	olderHistory: { hasMore: false, cursor: null, loading: false },
-	streaming: false,
-	permissions: [],
-	permissionSelection: [],
-	dialogs: [],
-	extStatuses: {},
-	extTitle: null,
-	lastNotify: null,
-	pendingEditorText: null,
-	deltaText: "",
-	deltaKind: null,
-	queue: { steering: [], followUp: [] },
-	usage: null,
+	sessionsById: {},
+	...createEmptyRuntimeData(0),
 	error: null,
-	widgets: {},
 	models: [],
 	pendingModel: null,
 	pendingThinking: null,
-	timeline: [],
-	toolCalls: {},
 
 	connect: async (wsUrl, token) => {
 		set({ status: "connecting", error: null });
@@ -243,6 +509,13 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 			conn.onEvent(applyStoreEvent);
 			set({ status: "connected", conn, wsUrl });
 			void get().refreshModels();
+
+			// Re-attach any sessions that were focused or pinned by mounted slots before reconnect.
+			const toReattach = collectActiveSessionSlices(get());
+			for (const slice of toReattach) {
+				if (!slice.sessionId) continue;
+				void attachSessionOnWire(conn, slice.sessionId, slice.sessionPath).catch(() => {});
+			}
 		} catch (err) {
 			set({
 				status: "failed",
@@ -251,35 +524,83 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 		}
 	},
 
-	startSession: async (workspace, opts) => {
+	createSession: async (workspace, opts) => {
 		const conn = get().conn;
-		if (!conn) return;
+		if (!conn) return null;
+		const shouldFocus = opts?.focus !== false;
 		try {
 			await conn.request("workspace.open", { path: workspace });
 			const preset = opts ?? {};
 			const model = preset.model ?? get().pendingModel ?? undefined;
 			const thinkingLevel = preset.thinkingLevel ?? get().pendingThinking ?? undefined;
 			const sessionCwd = preset.projectPath ?? workspace;
-			const created = await conn.request("session.create", { workspaceId: sessionCwd, ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}) });
-			const previousSessionId = get().sessionId;
-			if (previousSessionId && previousSessionId !== created.sessionId) {
-				await conn.request("session.detach", { sessionId: previousSessionId }).catch(() => {});
-			}
-			set({
-				sessionId: created.sessionId,
-				permissions: [],
-				permissionSelection: [],
-				dialogs: [],
-				extStatuses: {},
-				extTitle: null,
-				lastNotify: null,
-				pendingEditorText: null,
+			const created = await conn.request("session.create", {
+				workspaceId: sessionCwd,
+				...(model ? { model } : {}),
+				...(thinkingLevel ? { thinkingLevel } : {}),
 			});
-			void get().applySessionPreset(created.sessionId);
-			await conn.request("session.attach", { sessionId: created.sessionId });
+			const newId = created.sessionId;
+			getOrCreateSessionTree(newId);
+
+			if (shouldFocus) {
+				const st = get();
+				const previousSessionId = st.sessionId;
+				const prevRefCount =
+					previousSessionId && Object.hasOwn(st.sessionsById, previousSessionId)
+						? st.sessionsById[previousSessionId]!.refCount
+						: 0;
+				if (previousSessionId && previousSessionId !== newId && prevRefCount === 0) {
+					await conn.request("session.detach", { sessionId: previousSessionId }).catch(() => {});
+					sessionTrees.delete(previousSessionId);
+				}
+				set((prev) => {
+					const nextMap = { ...prev.sessionsById };
+					if (previousSessionId && previousSessionId !== newId) {
+						if ((nextMap[previousSessionId]?.refCount ?? 0) > 0) {
+							nextMap[previousSessionId] = readRuntimeSlice(prev, previousSessionId);
+						} else {
+							delete nextMap[previousSessionId];
+						}
+					}
+					const fresh = createEmptySessionSlice(newId, {
+						refCount: nextMap[newId]?.refCount ?? 0,
+						attached: true,
+						revision: prev.revision + 1,
+					});
+					nextMap[newId] = fresh;
+					return {
+						sessionId: newId,
+						sessionsById: nextMap,
+						...createEmptyRuntimeData(fresh.revision),
+					};
+				});
+			} else {
+				set((prev) => {
+					const existing = prev.sessionsById[newId];
+					const fresh = createEmptySessionSlice(newId, {
+						refCount: existing?.refCount ?? 0,
+						attached: true,
+					});
+					return {
+						sessionsById: {
+							...prev.sessionsById,
+							[newId]: fresh,
+						},
+					};
+				});
+			}
+
+			void get().applySessionPreset(newId);
+			await attachSessionOnWire(conn, newId);
+			return newId;
 		} catch (err) {
 			set({ error: err instanceof Error ? err.message : String(err) });
+			return null;
 		}
+	},
+
+	startSession: async (workspace, opts) => {
+		await get().createSession(workspace, { ...opts, focus: true });
 	},
 
 	disconnect: async () => {
@@ -287,31 +608,186 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 		try {
 			await conn?.close();
 		} finally {
+			sessionTrees.clear();
+			pendingAttaches.clear();
 			set({
 				status: "disconnected",
 				conn: null,
 				wsUrl: null,
 				sessionId: null,
-				streaming: false,
-				deltaText: "",
-				deltaKind: null,
-				permissions: [],
-				permissionSelection: [],
-				dialogs: [],
-				extStatuses: {},
-				extTitle: null,
-				lastNotify: null,
-				pendingEditorText: null,
+				sessionsById: {},
+				...createEmptyRuntimeData(0),
 			});
 		}
 	},
 
-	sendPrompt: async (text, delivery, images) => {
-		const { conn, sessionId } = get();
-		if (!conn || !sessionId) return "rejected";
+	acquireSession: async (sessionId, sessionPath) => {
+		if (!sessionId) return;
+		const st = get();
+		const conn = st.conn;
+		const existing = Object.hasOwn(st.sessionsById, sessionId)
+			? st.sessionsById[sessionId]
+			: undefined;
+		const wasAttached = Boolean(existing?.attached || sessionId === st.sessionId);
+
+		set((prev) => {
+			const base = readRuntimeSlice(prev, sessionId);
+			const nextSlice: SessionRuntimeSlice = {
+				...base,
+				refCount: base.refCount + 1,
+				attached: Boolean(conn) || base.attached,
+				...(sessionPath ? { sessionPath } : {}),
+			};
+			return writeRuntimeSlice(prev, sessionId, nextSlice);
+		});
+
+		if (!conn || wasAttached) return;
+
+		getOrCreateSessionTree(sessionId);
+		try {
+			await attachSessionOnWire(conn, sessionId, sessionPath);
+		} catch (err) {
+			set((prev) => {
+				const slice = prev.sessionsById[sessionId];
+				if (!slice) return { error: err instanceof Error ? err.message : String(err) };
+				return {
+					sessionsById: {
+						...prev.sessionsById,
+						[sessionId]: { ...slice, attached: false },
+					},
+					error: err instanceof Error ? err.message : String(err),
+				};
+			});
+		}
+	},
+
+	releaseSession: async (sessionId) => {
+		if (!sessionId) return;
+		let shouldDetach = false;
+		set((prev) => {
+			const slice = prev.sessionsById[sessionId];
+			if (!slice) return {};
+			const nextRef = Math.max(0, slice.refCount - 1);
+			if (nextRef === 0 && sessionId !== prev.sessionId) {
+				shouldDetach = slice.attached;
+				const nextMap = { ...prev.sessionsById };
+				delete nextMap[sessionId];
+				return { sessionsById: nextMap };
+			}
+			return {
+				sessionsById: {
+					...prev.sessionsById,
+					[sessionId]: { ...slice, refCount: nextRef },
+				},
+			};
+		});
+		if (shouldDetach) {
+			sessionTrees.delete(sessionId);
+			pendingAttaches.delete(sessionId);
+			const conn = get().conn;
+			if (conn) {
+				await conn.request("session.detach", { sessionId }).catch(() => {});
+			}
+		}
+	},
+
+	focusSession: async (sessionId, sessionPath) => {
+		if (!sessionId) return;
+		const st = get();
+		const conn = st.conn;
+		if (st.sessionId === sessionId) {
+			const existing = st.sessionsById[sessionId];
+			if (conn && !existing?.attached && !pendingAttaches.has(sessionId)) {
+				set((prev) =>
+					writeRuntimeSlice(prev, sessionId, {
+						...readRuntimeSlice(prev, sessionId),
+						attached: true,
+						...(sessionPath ? { sessionPath } : {}),
+					}),
+				);
+				await attachSessionOnWire(conn, sessionId, sessionPath);
+			}
+			return;
+		}
+
+		const previousSessionId = st.sessionId;
+		const prevRefCount =
+			previousSessionId && Object.hasOwn(st.sessionsById, previousSessionId)
+				? st.sessionsById[previousSessionId]!.refCount
+				: 0;
+		const existingTargetEntry = Object.hasOwn(st.sessionsById, sessionId)
+			? st.sessionsById[sessionId]
+			: undefined;
+		const alreadyAttached = Boolean(
+			existingTargetEntry?.attached && existingTargetEntry.refCount > 0,
+		);
+
+		if (previousSessionId && prevRefCount === 0 && conn) {
+			await conn.request("session.detach", { sessionId: previousSessionId }).catch(() => {});
+			sessionTrees.delete(previousSessionId);
+			pendingAttaches.delete(previousSessionId);
+		}
+
+		set((prev) => {
+			const nextMap = { ...prev.sessionsById };
+			if (previousSessionId) {
+				if ((nextMap[previousSessionId]?.refCount ?? 0) > 0) {
+					nextMap[previousSessionId] = readRuntimeSlice(prev, previousSessionId);
+				} else {
+					delete nextMap[previousSessionId];
+				}
+			}
+			const existingTarget =
+				nextMap[sessionId] && nextMap[sessionId]!.refCount > 0 ? nextMap[sessionId] : undefined;
+			const targetSlice: SessionRuntimeSlice = existingTarget
+				? {
+						...existingTarget,
+						attached: existingTarget.attached || Boolean(conn),
+						...(sessionPath ? { sessionPath } : {}),
+					}
+				: createEmptySessionSlice(sessionId, {
+						attached: Boolean(conn),
+						sessionPath,
+						revision: prev.revision + 1,
+					});
+			nextMap[sessionId] = targetSlice;
+			return {
+				sessionId,
+				sessionsById: nextMap,
+				revision: targetSlice.revision,
+				olderHistory: targetSlice.olderHistory,
+				streaming: targetSlice.streaming,
+				deltaText: targetSlice.deltaText,
+				deltaKind: targetSlice.deltaKind,
+				queue: targetSlice.queue,
+				usage: targetSlice.usage,
+				widgets: targetSlice.widgets,
+				timeline: targetSlice.timeline,
+				toolCalls: targetSlice.toolCalls,
+				permissions: targetSlice.permissions,
+				permissionSelection: targetSlice.permissionSelection,
+				dialogs: targetSlice.dialogs,
+				extStatuses: targetSlice.extStatuses,
+				extTitle: targetSlice.extTitle,
+				lastNotify: targetSlice.lastNotify,
+				pendingEditorText: targetSlice.pendingEditorText,
+			};
+		});
+
+		if (conn && !alreadyAttached) {
+			getOrCreateSessionTree(sessionId);
+			await attachSessionOnWire(conn, sessionId, sessionPath);
+		}
+	},
+
+	sendPrompt: async (text, delivery, images, targetSessionId) => {
+		const st = get();
+		const conn = st.conn;
+		const sid = targetSessionId ?? st.sessionId;
+		if (!conn || !sid) return "rejected";
 		try {
 			const res = await conn.request("session.prompt", {
-				sessionId,
+				sessionId: sid,
 				message: text,
 				images: images && images.length > 0 ? images : undefined,
 				delivery,
@@ -323,11 +799,13 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 		}
 	},
 
-	abortRun: async () => {
-		const { conn, sessionId } = get();
-		if (!conn || !sessionId) return;
+	abortRun: async (targetSessionId) => {
+		const st = get();
+		const conn = st.conn;
+		const sid = targetSessionId ?? st.sessionId;
+		if (!conn || !sid) return;
 		try {
-			await conn.request("session.abort", { sessionId });
+			await conn.request("session.abort", { sessionId: sid });
 		} catch (err) {
 			useConnectionStore.setState({
 				error: err instanceof Error ? err.message : String(err),
@@ -336,78 +814,156 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 	},
 
 	respondPermission: async (requestId, decision) => {
-		const { conn, permissions } = get();
-		const card = permissions.find((c) => c.requestId === requestId);
-		if (!conn || !card) return;
-		useConnectionStore.setState((st) => ({
-			permissions: st.permissions.filter((c) => c.requestId !== requestId),
-			permissionSelection: st.permissionSelection.filter((id) => id !== requestId),
-		}));
+		const st = get();
+		const conn = st.conn;
+		const owner = findPermissionOwner(st, requestId);
+		if (!conn || !owner) return;
+		const { sessionId: ownerSid, card } = owner;
+		useConnectionStore.setState((prev) => {
+			const slice = readRuntimeSlice(prev, ownerSid);
+			return writeRuntimeSlice(prev, ownerSid, {
+				...slice,
+				permissions: slice.permissions.filter((c) => c.requestId !== requestId),
+				permissionSelection: slice.permissionSelection.filter((id) => id !== requestId),
+			});
+		});
 		try {
 			await conn.request("permission.respond", { requestId, decision });
 		} catch (err) {
-			// 失败还原:卡在服务端仍 pending(settled 事件才是权威撤卡依据)
-			useConnectionStore.setState((st) => ({
-				permissions: st.permissions.some((c) => c.requestId === requestId)
-					? st.permissions
-					: [...st.permissions, card],
-				error: err instanceof Error ? err.message : String(err),
-			}));
-		}
-	},
-
-	respondPermissions: async (requestIds, decision) => {
-		const { conn, permissions, permissionSelection } = get();
-		if (!conn || requestIds.length === 0) return;
-		const removed = permissions.filter((c) => requestIds.includes(c.requestId));
-		const removedSelection = permissionSelection.filter((id) => requestIds.includes(id));
-		useConnectionStore.setState((st) => ({
-			permissions: st.permissions.filter((c) => !requestIds.includes(c.requestId)),
-			permissionSelection: st.permissionSelection.filter((id) => !requestIds.includes(id)),
-		}));
-		try {
-			await conn.request("permission.respondMany", { requestIds, decision });
-		} catch (err) {
-			// 失败还原:卡仍 pending;settled 事件才是权威撤卡依据
-			useConnectionStore.setState((st) => {
-				const present = new Set(st.permissions.map((c) => c.requestId));
+			// Restore card on failure; `session.permission.settled` is authoritative.
+			useConnectionStore.setState((prev) => {
+				const slice = readRuntimeSlice(prev, ownerSid);
 				return {
-					permissions: [...st.permissions, ...removed.filter((c) => !present.has(c.requestId))],
-					permissionSelection: [
-						...st.permissionSelection,
-						...removedSelection.filter((id) => !st.permissionSelection.includes(id)),
-					],
+					...writeRuntimeSlice(prev, ownerSid, {
+						...slice,
+						permissions: slice.permissions.some((c) => c.requestId === requestId)
+							? slice.permissions
+							: [...slice.permissions, card],
+					}),
 					error: err instanceof Error ? err.message : String(err),
 				};
 			});
 		}
 	},
 
-	togglePermissionSelection: (requestId) => {
-		useConnectionStore.setState((st) => ({
-			permissionSelection: st.permissionSelection.includes(requestId)
-				? st.permissionSelection.filter((id) => id !== requestId)
-				: [...st.permissionSelection, requestId],
-		}));
+	respondPermissions: async (requestIds, decision) => {
+		const st = get();
+		const conn = st.conn;
+		if (!conn || requestIds.length === 0) return;
+
+		const removedBySession = new Map<
+			string,
+			{ cards: PermissionCard[]; selection: string[] }
+		>();
+		const idSet = new Set(requestIds);
+		for (const slice of collectActiveSessionSlices(st)) {
+			const cards = slice.permissions.filter((c) => idSet.has(c.requestId));
+			const selection = slice.permissionSelection.filter((id) => idSet.has(id));
+			if (cards.length > 0 || selection.length > 0) {
+				removedBySession.set(slice.sessionId, { cards, selection });
+			}
+		}
+
+		useConnectionStore.setState((prev) => {
+			let patch: Partial<ConnectionState> = {};
+			let working: ConnectionState = prev;
+			for (const ownerSid of removedBySession.keys()) {
+				const slice = readRuntimeSlice(working, ownerSid);
+				const next = writeRuntimeSlice(working, ownerSid, {
+					...slice,
+					permissions: slice.permissions.filter((c) => !idSet.has(c.requestId)),
+					permissionSelection: slice.permissionSelection.filter((id) => !idSet.has(id)),
+				});
+				patch = { ...patch, ...next };
+				working = { ...working, ...next };
+			}
+			return patch;
+		});
+
+		try {
+			await conn.request("permission.respondMany", { requestIds, decision });
+		} catch (err) {
+			// Restore on failure; `session.permission.settled` is authoritative.
+			useConnectionStore.setState((prev) => {
+				let patch: Partial<ConnectionState> = {
+					error: err instanceof Error ? err.message : String(err),
+				};
+				let working: ConnectionState = prev;
+				for (const [ownerSid, removed] of removedBySession.entries()) {
+					const slice = readRuntimeSlice(working, ownerSid);
+					const present = new Set(slice.permissions.map((c) => c.requestId));
+					const next = writeRuntimeSlice(working, ownerSid, {
+						...slice,
+						permissions: [
+							...slice.permissions,
+							...removed.cards.filter((c) => !present.has(c.requestId)),
+						],
+						permissionSelection: [
+							...slice.permissionSelection,
+							...removed.selection.filter((id) => !slice.permissionSelection.includes(id)),
+						],
+					});
+					patch = { ...patch, ...next };
+					working = { ...working, ...next };
+				}
+				return patch;
+			});
+		}
 	},
 
-	selectAllPermissions: () => {
-		useConnectionStore.setState((st) => ({
-			permissionSelection: st.permissions.map((c) => c.requestId),
-		}));
+	togglePermissionSelection: (requestId, targetSessionId) => {
+		useConnectionStore.setState((prev) => {
+			const ownerSid =
+				targetSessionId ?? findPermissionOwner(prev, requestId)?.sessionId ?? prev.sessionId;
+			if (!ownerSid) return {};
+			const slice = readRuntimeSlice(prev, ownerSid);
+			const nextSel = slice.permissionSelection.includes(requestId)
+				? slice.permissionSelection.filter((id) => id !== requestId)
+				: [...slice.permissionSelection, requestId];
+			return writeRuntimeSlice(prev, ownerSid, {
+				...slice,
+				permissionSelection: nextSel,
+			});
+		});
 	},
 
-	clearPermissionSelection: () => {
-		useConnectionStore.setState({ permissionSelection: [] });
+	selectAllPermissions: (targetSessionId) => {
+		useConnectionStore.setState((prev) => {
+			const sid = targetSessionId ?? prev.sessionId;
+			if (!sid) return {};
+			const slice = readRuntimeSlice(prev, sid);
+			return writeRuntimeSlice(prev, sid, {
+				...slice,
+				permissionSelection: slice.permissions.map((c) => c.requestId),
+			});
+		});
+	},
+
+	clearPermissionSelection: (targetSessionId) => {
+		useConnectionStore.setState((prev) => {
+			const sid = targetSessionId ?? prev.sessionId;
+			if (!sid) return {};
+			const slice = readRuntimeSlice(prev, sid);
+			return writeRuntimeSlice(prev, sid, {
+				...slice,
+				permissionSelection: [],
+			});
+		});
 	},
 
 	respondDialog: async (requestId, answer) => {
-		const { conn, dialogs } = get();
-		const target = dialogs.find((d) => d.requestId === requestId);
-		if (!conn || !target) return;
-		useConnectionStore.setState((st) => ({
-			dialogs: st.dialogs.filter((d) => d.requestId !== requestId),
-		}));
+		const st = get();
+		const conn = st.conn;
+		const owner = findDialogOwner(st, requestId);
+		if (!conn || !owner) return;
+		const { sessionId: ownerSid, dialog: target } = owner;
+		useConnectionStore.setState((prev) => {
+			const slice = readRuntimeSlice(prev, ownerSid);
+			return writeRuntimeSlice(prev, ownerSid, {
+				...slice,
+				dialogs: slice.dialogs.filter((d) => d.requestId !== requestId),
+			});
+		});
 		try {
 			await conn.request("ext.dialog.respond", {
 				requestId,
@@ -416,20 +972,41 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 				...(answer.cancelled ? { cancelled: true } : {}),
 			});
 		} catch (err) {
-			useConnectionStore.setState((st) => ({
-				dialogs: st.dialogs.some((d) => d.requestId === requestId)
-					? st.dialogs
-					: [target, ...st.dialogs],
-				error: err instanceof Error ? err.message : String(err),
-			}));
+			useConnectionStore.setState((prev) => {
+				const slice = readRuntimeSlice(prev, ownerSid);
+				return {
+					...writeRuntimeSlice(prev, ownerSid, {
+						...slice,
+						dialogs: slice.dialogs.some((d) => d.requestId === requestId)
+							? slice.dialogs
+							: [target, ...slice.dialogs],
+					}),
+					error: err instanceof Error ? err.message : String(err),
+				};
+			});
 		}
 	},
 
-	clearPendingEditorText: () => set({ pendingEditorText: null }),
+	clearPendingEditorText: (targetSessionId) => {
+		set((prev) => {
+			const sid = targetSessionId ?? prev.sessionId;
+			if (!sid) return { pendingEditorText: null };
+			const slice = readRuntimeSlice(prev, sid);
+			return writeRuntimeSlice(prev, sid, { ...slice, pendingEditorText: null });
+		});
+	},
 
-	prefillComposer: (text) => {
+	prefillComposer: (text, targetSessionId) => {
 		const seq = ++extEventSeq;
-		set({ pendingEditorText: { seq, text } });
+		set((prev) => {
+			const sid = targetSessionId ?? prev.sessionId;
+			if (!sid) return { pendingEditorText: { seq, text } };
+			const slice = readRuntimeSlice(prev, sid);
+			return writeRuntimeSlice(prev, sid, {
+				...slice,
+				pendingEditorText: { seq, text },
+			});
+		});
 	},
 
 	clearError: () => set({ error: null }),
@@ -438,7 +1015,9 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 		const conn = get().conn;
 		if (!conn) return;
 		try {
-			const res = await conn.request("models.list", { workspaceId: useWorkspaceStore.getState().workspaceId ?? "" });
+			const res = await conn.request("models.list", {
+				workspaceId: useWorkspaceStore.getState().workspaceId ?? "",
+			});
 			set({ models: res.models });
 		} catch {
 			/* catalog is optional; composer falls back to session defaults */
@@ -468,111 +1047,153 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 	switchSession: async (sessionId, sessionPath) => {
 		const conn = get().conn;
 		if (!conn) return;
-		// Detach the previous session before attaching the next one. Without
-		// this, the daemon keeps the old subscription and its events keep
-		// flowing into the shared tree after the switch.
-		const previousSessionId = get().sessionId;
-		if (previousSessionId && previousSessionId !== sessionId) {
-			await conn.request("session.detach", { sessionId: previousSessionId }).catch(() => {});
+		const st = get();
+		const previousSessionId = st.sessionId;
+		const prevRefCount =
+			previousSessionId && Object.hasOwn(st.sessionsById, previousSessionId)
+				? st.sessionsById[previousSessionId]!.refCount
+				: 0;
+		const targetEntry = Object.hasOwn(st.sessionsById, sessionId)
+			? st.sessionsById[sessionId]
+			: undefined;
+		const targetAlreadyAttached = Boolean(
+			sessionId !== previousSessionId && targetEntry?.attached && targetEntry.refCount > 0,
+		);
+
+		if (targetAlreadyAttached) {
+			await get().focusSession(sessionId, sessionPath);
+			return;
 		}
-		// Reset single-session surfaces; the attach snapshot rebuilds the tree.
-		// The model catalog & pending picks are workspace-level and survive the
-		// switch (they are re-applied on session.create via applySessionPreset).
-		set({
-			sessionId,
-			olderHistory: { hasMore: false, cursor: null, loading: false },
-			deltaText: "",
-			deltaKind: null,
-			streaming: false,
-			queue: { steering: [], followUp: [] },
-			usage: null,
-			toolCalls: {},
-			widgets: {},
-			timeline: [],
-			permissions: [],
-			permissionSelection: [],
-			dialogs: [],
-			extStatuses: {},
-			extTitle: null,
-			lastNotify: null,
-			pendingEditorText: null,
-			revision: get().revision + 1,
+
+		// Detach the previous session before attaching the next one ONLY when no
+		// mounted layout slot or split pane pins it (refCount === 0).
+		if (previousSessionId && previousSessionId !== sessionId && prevRefCount === 0) {
+			await conn.request("session.detach", { sessionId: previousSessionId }).catch(() => {});
+			sessionTrees.delete(previousSessionId);
+			pendingAttaches.delete(previousSessionId);
+		}
+
+		// Reset target session surfaces; the attach snapshot rebuilds the tree.
+		// The model catalog & pending picks are workspace-level and survive.
+		getOrCreateSessionTree(sessionId);
+		set((prev) => {
+			const nextMap = { ...prev.sessionsById };
+			if (previousSessionId && previousSessionId !== sessionId) {
+				if ((nextMap[previousSessionId]?.refCount ?? 0) > 0) {
+					nextMap[previousSessionId] = readRuntimeSlice(prev, previousSessionId);
+				} else {
+					delete nextMap[previousSessionId];
+				}
+			}
+			const nextRev = prev.revision + 1;
+			const fresh = createEmptySessionSlice(sessionId, {
+				refCount: nextMap[sessionId]?.refCount ?? 0,
+				attached: true,
+				sessionPath,
+				revision: nextRev,
+			});
+			nextMap[sessionId] = fresh;
+			return {
+				sessionId,
+				sessionsById: nextMap,
+				...createEmptyRuntimeData(nextRev),
+			};
 		});
-		await conn.request("session.attach", {
-			sessionId,
-			as: "readwrite",
-			...(sessionPath ? { path: sessionPath } : {}),
-		});
+		await attachSessionOnWire(conn, sessionId, sessionPath);
 	},
 
-	loadOlderEntries: async () => {
-		const { conn, sessionId, olderHistory } = get();
-		if (
-			!conn ||
-			!sessionId ||
-			olderHistory.loading ||
-			!olderHistory.hasMore ||
-			!olderHistory.cursor
-		) {
+	loadOlderEntries: async (targetSessionId) => {
+		const st = get();
+		const conn = st.conn;
+		const sid = targetSessionId ?? st.sessionId;
+		if (!conn || !sid) return false;
+		const slice = readRuntimeSlice(st, sid);
+		const olderHistory = slice.olderHistory;
+		if (olderHistory.loading || !olderHistory.hasMore || !olderHistory.cursor) {
 			return false;
 		}
-		const requestedSession = sessionId;
-		const requestedLeaf = tree.currentLeafId;
+		const sessionTree = getOrCreateSessionTree(sid);
+		const requestedLeaf = sessionTree.currentLeafId;
 		const requestedCursor = olderHistory.cursor;
-		set({ olderHistory: { ...olderHistory, loading: true } });
+
+		set((prev) => {
+			const cur = readRuntimeSlice(prev, sid);
+			return writeRuntimeSlice(prev, sid, {
+				...cur,
+				olderHistory: { ...cur.olderHistory, loading: true },
+			});
+		});
+
 		try {
 			const page = await conn.request("session.entries", {
-				sessionId,
-				before: olderHistory.cursor,
+				sessionId: sid,
+				before: requestedCursor,
 				limit: 100,
 			});
-			// A switch/navigate may land while the page is in flight; a page from
-			// the old branch must not leak into the new tree.
+			// A switch/navigate/detach may land while the page is in flight;
+			// a page from an old branch must not leak into the tree.
+			const latest = get();
+			const latestSlice = readRuntimeSlice(latest, sid);
 			if (
-				get().sessionId !== requestedSession ||
-				tree.currentLeafId !== requestedLeaf ||
-				get().olderHistory.cursor !== requestedCursor
+				!isSessionSubscribed(latest, sid) ||
+				sessionTrees.get(sid) !== sessionTree ||
+				sessionTree.currentLeafId !== requestedLeaf ||
+				latestSlice.olderHistory.cursor !== requestedCursor
 			) {
 				return false;
 			}
-			tree.prependEntries(page.entries, {
+			sessionTree.prependEntries(page.entries, {
 				hasMore: page.hasMore,
 				nextCursor: page.nextCursor,
 			});
-			set((state) => ({
-				revision: state.revision + 1,
-				olderHistory: {
-					hasMore: page.hasMore,
-					cursor: page.nextCursor,
-					loading: false,
-				},
-			}));
+			set((prev) => {
+				const cur = readRuntimeSlice(prev, sid);
+				return writeRuntimeSlice(prev, sid, {
+					...cur,
+					revision: cur.revision + 1,
+					olderHistory: {
+						hasMore: page.hasMore,
+						cursor: page.nextCursor,
+						loading: false,
+					},
+				});
+			});
 			return true;
 		} catch (err) {
-			set({
-				olderHistory: { ...get().olderHistory, loading: false },
-				error: err instanceof Error ? err.message : String(err),
+			set((prev) => {
+				const cur = readRuntimeSlice(prev, sid);
+				return {
+					...writeRuntimeSlice(prev, sid, {
+						...cur,
+						olderHistory: { ...cur.olderHistory, loading: false },
+					}),
+					error: err instanceof Error ? err.message : String(err),
+				};
 			});
 			return false;
 		}
 	},
 
-	navigateToEntry: async (entryId) => {
-		const { conn, sessionId } = get();
-		if (!conn || !sessionId) return;
+	navigateToEntry: async (entryId, targetSessionId) => {
+		const st = get();
+		const conn = st.conn;
+		const sid = targetSessionId ?? st.sessionId;
+		if (!conn || !sid) return;
 		try {
-			await conn.request("session.navigate", { sessionId, entryId });
+			await conn.request("session.navigate", { sessionId: sid, entryId });
 		} catch (err) {
 			set({ error: err instanceof Error ? err.message : String(err) });
 		}
 	},
 
-	forkAtEntry: async (entryId) => {
-		const { conn, sessionId } = get();
-		if (!conn || !sessionId) return null;
+	forkAtEntry: async (entryId, targetSessionId) => {
+		const st = get();
+		const conn = st.conn;
+		const sid = targetSessionId ?? st.sessionId;
+		if (!conn || !sid) return null;
 		try {
 			const forked = await conn.request("session.forkAt", {
-				sessionId,
+				sessionId: sid,
 				entryId,
 				position: "at",
 			});
@@ -585,31 +1206,42 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 	},
 }));
 
-/** Route one protocol event into the store (registered in connect()). */
+/** Route one protocol event into the multi-session store (registered in connect()). */
 export function applyStoreEvent(
 	event: Parameters<NonNullable<Parameters<PieConnection["onEvent"]>[0]>>[0],
 ): void {
 	// Session-scoped events carry their sessionId (protocol/events.ts). Drop
-	// events from a session this client is no longer showing; list-level
-	// updates still apply so the sidebar stays live.
+	// events from sessions this client is neither focusing nor subscribing to
+	// in the concurrent slot pool; list-level updates still apply globally.
 	const eventSessionId =
 		event.ev === "session.snapshot"
 			? event.data.snapshot.sessionId
 			: (event.data as { sessionId?: string }).sessionId;
-	const activeSessionId = useConnectionStore.getState().sessionId;
-	if (
-		eventSessionId &&
-		eventSessionId !== activeSessionId &&
-		!LIST_LEVEL_EVENTS.has(event.ev)
-	) {
-		return;
+
+	if (eventSessionId && !LIST_LEVEL_EVENTS.has(event.ev)) {
+		const currentState = useConnectionStore.getState();
+		if (!isSessionSubscribed(currentState, eventSessionId)) {
+			return;
+		}
 	}
 
-	const pushActivity = (item: Omit<ActivityItem, "ts">) => {
-		useConnectionStore.setState((st) => ({
-			timeline: [...st.timeline, { ts: Date.now(), ...item }].slice(-250),
+	const updateSlice = (
+		sid: string,
+		updater: (slice: SessionRuntimeSlice) => SessionRuntimeSlice,
+	) => {
+		useConnectionStore.setState((st) => {
+			const current = readRuntimeSlice(st, sid);
+			return writeRuntimeSlice(st, sid, updater(current));
+		});
+	};
+
+	const pushActivity = (sid: string, item: Omit<ActivityItem, "ts">) => {
+		updateSlice(sid, (slice) => ({
+			...slice,
+			timeline: [...slice.timeline, { ts: Date.now(), ...item }].slice(-250),
 		}));
 	};
+
 	switch (event.ev) {
 		case "session.summary.updated":
 			// Unprompted list-row update (session file landed / row advanced):
@@ -622,9 +1254,12 @@ export function applyStoreEvent(
 			break;
 		case "session.snapshot": {
 			const snapshot = event.data.snapshot;
-			tree.applySnapshot(snapshot);
-			useConnectionStore.setState((s) => ({
-				revision: s.revision + 1,
+			const sid = snapshot.sessionId;
+			getOrCreateSessionTree(sid).applySnapshot(snapshot);
+			updateSlice(sid, (slice) => ({
+				...slice,
+				attached: true,
+				revision: slice.revision + 1,
 				streaming: snapshot.state.isStreaming,
 				queue: snapshot.queues,
 				usage: snapshot.contextUsage ?? null,
@@ -636,61 +1271,129 @@ export function applyStoreEvent(
 			}));
 			break;
 		}
-		case "session.entry.appended":
-			tree.applyEvent(event);
-			useConnectionStore.setState((s) => ({ revision: s.revision + 1 }));
+		case "session.entry.appended": {
+			const sid = event.data.sessionId;
+			const sessionTree = getOrCreateSessionTree(sid);
+			try {
+				sessionTree.applyEvent(event);
+				updateSlice(sid, (slice) => ({ ...slice, revision: slice.revision + 1 }));
+			} catch (err) {
+				if (err instanceof GapDetectedError) {
+					const conn = useConnectionStore.getState().conn;
+					const path = useConnectionStore.getState().sessionsById[sid]?.sessionPath;
+					if (conn) {
+						void attachSessionOnWire(conn, sid, path).catch(() => {});
+					}
+				} else {
+					throw err;
+				}
+			}
 			break;
-		case "session.run.started":
-			pushActivity({ kind: "run" });
-			useConnectionStore.setState({ streaming: true, deltaText: "", deltaKind: null });
+		}
+		case "session.leaf.changed": {
+			const sid = event.data.sessionId;
+			const sessionTree = getOrCreateSessionTree(sid);
+			try {
+				sessionTree.applyEvent(event);
+				updateSlice(sid, (slice) => ({ ...slice, revision: slice.revision + 1 }));
+			} catch (err) {
+				if (err instanceof GapDetectedError) {
+					const conn = useConnectionStore.getState().conn;
+					const path = useConnectionStore.getState().sessionsById[sid]?.sessionPath;
+					if (conn) {
+						void attachSessionOnWire(conn, sid, path).catch(() => {});
+					}
+				} else {
+					throw err;
+				}
+			}
 			break;
-		case "session.partial.delta":
-			useConnectionStore.setState((s) => ({
-				deltaText: s.deltaText + event.data.delta,
+		}
+		case "session.run.started": {
+			const sid = event.data.sessionId;
+			pushActivity(sid, { kind: "run" });
+			updateSlice(sid, (slice) => ({
+				...slice,
+				streaming: true,
+				deltaText: "",
+				deltaKind: null,
+			}));
+			break;
+		}
+		case "session.partial.delta": {
+			const sid = event.data.sessionId;
+			updateSlice(sid, (slice) => ({
+				...slice,
+				deltaText: slice.deltaText + event.data.delta,
 				deltaKind: event.data.kind,
 			}));
 			break;
-		case "session.settled":
-			useConnectionStore.setState({ streaming: false, deltaText: "", deltaKind: null });
+		}
+		case "session.settled": {
+			const sid = event.data.sessionId;
+			updateSlice(sid, (slice) => ({
+				...slice,
+				streaming: false,
+				deltaText: "",
+				deltaKind: null,
+			}));
 			break;
-		case "session.queue.changed":
-			pushActivity({ kind: "queue", count: event.data.steering.length + event.data.followUp.length });
-			useConnectionStore.setState({
-				queue: { steering: event.data.steering, followUp: event.data.followUp },
+		}
+		case "session.queue.changed": {
+			const sid = event.data.sessionId;
+			pushActivity(sid, {
+				kind: "queue",
+				count: event.data.steering.length + event.data.followUp.length,
 			});
+			updateSlice(sid, (slice) => ({
+				...slice,
+				queue: { steering: event.data.steering, followUp: event.data.followUp },
+			}));
 			break;
-		case "session.contextUsage.changed":
-			useConnectionStore.setState({ usage: event.data.usage });
+		}
+		case "session.contextUsage.changed": {
+			const sid = event.data.sessionId;
+			updateSlice(sid, (slice) => ({
+				...slice,
+				usage: event.data.usage,
+			}));
 			break;
+		}
 		case "workspace.fs.changed":
 			workspaceApplyFsChanged(event.data);
 			break;
 		case "session.permission.request": {
-			const { sessionId, requestId, toolName, argsPreview, annotations, reason, timeoutMs } = event.data;
-			// Only the active session's requests surface (pie renders one chat at a time).
-			if (sessionId !== useConnectionStore.getState().sessionId) break;
-			pushActivity({ kind: "permission", name: toolName });
-			useConnectionStore.setState((st) => ({
-				permissions: [...st.permissions, { sessionId, requestId, toolName, argsPreview, annotations, reason, timeoutMs }],
+			const { sessionId, requestId, toolName, argsPreview, annotations, reason, timeoutMs } =
+				event.data;
+			pushActivity(sessionId, { kind: "permission", name: toolName });
+			updateSlice(sessionId, (slice) => ({
+				...slice,
+				permissions: [
+					...slice.permissions,
+					{ sessionId, requestId, toolName, argsPreview, annotations, reason, timeoutMs },
+				],
 			}));
 			break;
 		}
 		case "session.permission.settled": {
 			// Authoritative removal (user / timeout / dispose): prune card + selection.
-			const { requestId } = event.data as PermissionSettledData;
-			useConnectionStore.setState((st) => ({
-				permissions: st.permissions.filter((c) => c.requestId !== requestId),
-				permissionSelection: st.permissionSelection.filter((id) => id !== requestId),
+			const { sessionId, requestId } = event.data as PermissionSettledData;
+			updateSlice(sessionId, (slice) => ({
+				...slice,
+				permissions: slice.permissions.filter((c) => c.requestId !== requestId),
+				permissionSelection: slice.permissionSelection.filter((id) => id !== requestId),
 			}));
 			break;
 		}
-		case "session.tool.started": { // timeline
-			pushActivity({ kind: "tool", name: event.data.toolName ?? "…" });
+		case "session.tool.started": {
+			const sid = event.data.sessionId;
+			pushActivity(sid, { kind: "tool", name: event.data.toolName ?? "…" });
 			const { toolCallId, toolName, parentToolCallId, args } = event.data;
 			if (typeof toolCallId !== "string") break;
-			useConnectionStore.setState((st) => ({
+			updateSlice(sid, (slice) => ({
+				...slice,
 				toolCalls: {
-					...st.toolCalls,
+					...slice.toolCalls,
 					[toolCallId]: {
 						toolCallId,
 						toolName: typeof toolName === "string" ? toolName : "(tool)",
@@ -704,15 +1407,17 @@ export function applyStoreEvent(
 		}
 		case "session.tool.updated":
 			break;
-		case "session.tool.ended": { // timeline
-			pushActivity({ kind: "toolDone", name: event.data.toolName ?? "…" });
+		case "session.tool.ended": {
+			const sid = event.data.sessionId;
+			pushActivity(sid, { kind: "toolDone", name: event.data.toolName ?? "…" });
 			const { toolCallId, result, isError, durationMs } = event.data;
 			if (typeof toolCallId !== "string") break;
-			useConnectionStore.setState((st) => {
-				const prev = st.toolCalls[toolCallId];
+			updateSlice(sid, (slice) => {
+				const prev = slice.toolCalls[toolCallId];
 				return {
+					...slice,
 					toolCalls: {
-						...st.toolCalls,
+						...slice.toolCalls,
 						[toolCallId]: {
 							...prev,
 							toolCallId,
@@ -728,17 +1433,19 @@ export function applyStoreEvent(
 		}
 		case "session.ext.dialog": {
 			const req = event.data;
-			useConnectionStore.setState((st) => ({
-				dialogs: st.dialogs.some((d) => d.requestId === req.requestId)
-					? st.dialogs
-					: [...st.dialogs, req],
+			updateSlice(req.sessionId, (slice) => ({
+				...slice,
+				dialogs: slice.dialogs.some((d) => d.requestId === req.requestId)
+					? slice.dialogs
+					: [...slice.dialogs, req],
 			}));
 			break;
 		}
 		case "session.ext.dialog.settled": {
-			const { requestId } = event.data as ExtDialogSettledData;
-			useConnectionStore.setState((st) => ({
-				dialogs: st.dialogs.filter((d) => d.requestId !== requestId),
+			const { sessionId, requestId } = event.data as ExtDialogSettledData;
+			updateSlice(sessionId, (slice) => ({
+				...slice,
+				dialogs: slice.dialogs.filter((d) => d.requestId !== requestId),
 			}));
 			break;
 		}
@@ -746,47 +1453,57 @@ export function applyStoreEvent(
 			const { sessionId, message, notifyType } = event.data;
 			if (!message) break;
 			const seq = ++extEventSeq;
-			useConnectionStore.setState({
-				lastNotify: {
-					seq,
-					sessionId,
-					message,
-					notifyType: notifyType ?? "info",
-				},
+			const record: ExtNotifyRecord = {
+				seq,
+				sessionId,
+				message,
+				notifyType: notifyType ?? "info",
+			};
+			useConnectionStore.setState((st) => {
+				const slice = readRuntimeSlice(st, sessionId);
+				return {
+					...writeRuntimeSlice(st, sessionId, { ...slice, lastNotify: record }),
+					// Surface notifications from any subscribed session so background slot
+					// notices still toast via HostSystemOverlay without dropping.
+					lastNotify: record,
+				};
 			});
 			break;
 		}
 		case "session.ext.status": {
 			const { sessionId, key, text } = event.data;
-			const sid = `${sessionId}:${key}`;
-			useConnectionStore.setState((st) => {
-				const extStatuses = { ...st.extStatuses };
-				if (!text) delete extStatuses[sid];
-				else extStatuses[sid] = { sessionId, key, text };
-				return { extStatuses };
+			const sidKey = `${sessionId}:${key}`;
+			updateSlice(sessionId, (slice) => {
+				const extStatuses = { ...slice.extStatuses };
+				if (!text) delete extStatuses[sidKey];
+				else extStatuses[sidKey] = { sessionId, key, text };
+				return { ...slice, extStatuses };
 			});
 			break;
 		}
 		case "session.ext.title": {
+			const sid = event.data.sessionId;
 			const title = event.data.title?.trim() ?? "";
-			useConnectionStore.setState({ extTitle: title || null });
+			updateSlice(sid, (slice) => ({ ...slice, extTitle: title || null }));
 			break;
 		}
 		case "session.ext.editorText": {
+			const sid = event.data.sessionId;
 			const seq = ++extEventSeq;
-			useConnectionStore.setState({
+			updateSlice(sid, (slice) => ({
+				...slice,
 				pendingEditorText: { seq, text: event.data.text ?? "" },
-			});
+			}));
 			break;
 		}
 		case "session.ext.widget": {
 			const { sessionId, key, lines, clear, placement } = event.data;
 			const wid = `${sessionId}:${key}`;
-			useConnectionStore.setState((st) => {
-				const widgets = { ...st.widgets };
+			updateSlice(sessionId, (slice) => {
+				const widgets = { ...slice.widgets };
 				if (clear) delete widgets[wid];
 				else widgets[wid] = { sessionId, key, lines: [...(lines ?? [])], placement };
-				return { widgets };
+				return { ...slice, widgets };
 			});
 			break;
 		}
@@ -807,28 +1524,40 @@ export function applyStoreEvent(
 }
 
 /**
- * The session timeline derived from the shared tree. The tree mutates in
- * place, so `revision` is the cache key: it changes on every snapshot/append.
+ * The session timeline derived from that session's tree store. The tree mutates
+ * in place, so `revision` is the cache key: it changes on every snapshot/append.
  */
-export function useSessionTimeline(): SessionEntry[] {
-	const revision = useConnectionStore((s) => s.revision);
-	return useMemo(() => tree.timeline(), [revision]);
+export function useSessionTimeline(targetSessionId?: string | null): SessionEntry[] {
+	const focusedId = useConnectionStore((s) => s.sessionId);
+	const effectiveId = targetSessionId ?? focusedId;
+	const revision = useConnectionStore((s) => getSessionRuntime(s, effectiveId).revision);
+	return useMemo(() => {
+		if (!effectiveId) return [];
+		const instance = sessionTrees.get(effectiveId);
+		return instance ? instance.timeline() : [];
+	}, [effectiveId, revision]);
 }
 
 /** Session-tree metadata for the history panel; recomputed on tree revision. */
-export function useSessionTreeView(): SessionTreeView {
-	const revision = useConnectionStore((s) => s.revision);
+export function useSessionTreeView(targetSessionId?: string | null): SessionTreeView {
+	const focusedId = useConnectionStore((s) => s.sessionId);
+	const effectiveId = targetSessionId ?? focusedId;
+	const revision = useConnectionStore((s) => getSessionRuntime(s, effectiveId).revision);
 	return useMemo(() => {
-		const nodes = tree.treeNodes();
+		const instance = effectiveId ? sessionTrees.get(effectiveId) : undefined;
+		if (!instance) {
+			return { nodes: [], leafId: null, activePath: new Set<string>() };
+		}
+		const nodes = instance.treeNodes();
 		const activePath = new Set<string>();
-		let cursor = tree.currentLeafId;
+		let cursor = instance.currentLeafId;
 		while (cursor) {
 			activePath.add(cursor);
 			const node = nodes.find((n) => n.id === cursor);
 			cursor = node?.parentId ?? null;
 		}
-		return { nodes, leafId: tree.currentLeafId, activePath };
-	}, [revision]);
+		return { nodes, leafId: instance.currentLeafId, activePath };
+	}, [effectiveId, revision]);
 }
 
 export const workspaceApplyFsChanged = useWorkspaceStore.getState().applyFsChanged;

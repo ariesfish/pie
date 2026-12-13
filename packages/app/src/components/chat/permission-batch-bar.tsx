@@ -9,6 +9,9 @@ import { ShieldCheck, ShieldX, X } from "lucide-react-native";
 
 import { useConnectionStore, type PermissionCard } from "@/stores/connection-store";
 
+const EMPTY_PERMS: PermissionCard[] = [];
+const EMPTY_SEL: string[] = [];
+
 /** Ids that are both selected and still pending (settled cards drop out). */
 export function filterSelectedPermissions(
 	permissions: PermissionCard[],
@@ -17,11 +20,19 @@ export function filterSelectedPermissions(
 	return selection.filter((id) => permissions.some((c) => c.requestId === id));
 }
 
-export function PermissionBatchBar() {
+export function PermissionBatchBar({ sessionId }: { sessionId?: string | null } = {}) {
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
-	const permissions = useConnectionStore((s) => s.permissions);
-	const selection = useConnectionStore((s) => s.permissionSelection);
+	const permissions = useConnectionStore((s) =>
+		sessionId && sessionId !== s.sessionId
+			? (s.sessionsById?.[sessionId]?.permissions ?? EMPTY_PERMS)
+			: s.permissions,
+	);
+	const selection = useConnectionStore((s) =>
+		sessionId && sessionId !== s.sessionId
+			? (s.sessionsById?.[sessionId]?.permissionSelection ?? EMPTY_SEL)
+			: s.permissionSelection,
+	);
 	const respondPermissions = useConnectionStore((s) => s.respondPermissions);
 	const selectAllPermissions = useConnectionStore((s) => s.selectAllPermissions);
 	const clearPermissionSelection = useConnectionStore((s) => s.clearPermissionSelection);
@@ -38,7 +49,7 @@ export function PermissionBatchBar() {
 				style={styles.ghost}
 				accessibilityRole="button"
 				accessibilityLabel={t("permission.batch.clear")}
-				onPress={clearPermissionSelection}
+				onPress={() => clearPermissionSelection(sessionId)}
 			>
 				<X size={13} color={theme.colors.foregroundMuted} strokeWidth={1.75} />
 				<Text style={styles.ghostText}>{t("permission.batch.clear")}</Text>
@@ -79,7 +90,7 @@ export function PermissionBatchBar() {
 				style={styles.ghost}
 				accessibilityRole="button"
 				accessibilityLabel={t("permission.batch.selectAll")}
-				onPress={selectAllPermissions}
+				onPress={() => selectAllPermissions(sessionId)}
 			>
 				<Text style={styles.ghostText}>{t("permission.batch.selectAll")}</Text>
 			</Pressable>

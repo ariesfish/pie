@@ -68,6 +68,7 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 	const conn = useConnectionStore((s) => s.conn);
 	const wsUrl = useConnectionStore((s) => s.wsUrl);
 	const sessionId = useConnectionStore((s) => s.sessionId);
+	const sessionsById = useConnectionStore((s) => s.sessionsById);
 	const streaming = useConnectionStore((s) => s.streaming);
 	const widgets = useConnectionStore((s) => s.widgets);
 	const toolCalls = useConnectionStore((s) => s.toolCalls);
@@ -294,7 +295,7 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 	useEffect(() => {
 		if (!ready) return;
 		postToMod({ type: "state", payload: buildModStateSnapshot() });
-	}, [ready, workspaceId, activeLayoutId, sessionId, streaming, sharedValues, widgets, toolCalls]);
+	}, [ready, workspaceId, activeLayoutId, sessionId, sessionsById, streaming, sharedValues, widgets, toolCalls]);
 
 	if (!modSummary) {
 		return (

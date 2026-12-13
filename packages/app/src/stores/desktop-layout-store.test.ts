@@ -312,4 +312,58 @@ describe("desktop-layout-store command bus and escape recovery", () => {
 		expect(useDesktopLayoutStore.getState().activeLayoutId).toBe("coding");
 		expect(setLayoutCalls).toEqual([{ workspaceId: "/ws/hosted", layoutId: "coding" }]);
 	});
+
+	it("binds and unbinds sessionSlots via layout.bindSession with validation and persistence", () => {
+		const store = useDesktopLayoutStore.getState();
+		store.hydrate("/ws/dual");
+		const dualLayout: DesktopLayoutDocument = {
+			version: 1,
+			id: "dual",
+			name: "Dual",
+			root: {
+				type: "row",
+				id: "root",
+				children: [
+					{ type: "block", id: "slot_a", size: { weight: 1 }, content: { builtin: "session" } },
+					{ type: "block", id: "slot_b", size: { weight: 1 }, content: { builtin: "session" } },
+					{ type: "block", id: "files_pane", size: { px: 280 }, content: { builtin: "files" } },
+				],
+			},
+		};
+		store.registerLayouts([dualLayout]);
+		store.runCommand("layout.switch", { name: "dual" });
+
+		// Non-session blocks reject layout.bindSession.
+		expect(store.runCommand("layout.bindSession", { id: "files_pane", sessionId: "s1" })).toEqual({
+			ok: false,
+			code: "invalid_target",
+		});
+		expect(store.runCommand("layout.bindSession", { id: "nope", sessionId: "s1" })).toEqual({
+			ok: false,
+			code: "unknown_node",
+		});
+
+		// Valid session blocks bind, persist, and clear cleanly.
+		expect(store.runCommand("layout.bindSession", { id: "slot_b", sessionId: "s-2" })).toEqual({
+			ok: true,
+		});
+		expect(useDesktopLayoutStore.getState().getActiveInteraction().sessionSlots).toEqual({
+			slot_b: "s-2",
+		});
+		const persisted = JSON.parse(localStorage.getItem("pie-desktop-layout-state:/ws/dual:dual")!);
+		expect(persisted.sessionSlots).toEqual({ slot_b: "s-2" });
+
+		// Keybinding dispatch also works for binding & unbinding.
+		expect(store.dispatchKeybindingCommand("layout.bindSession:slot_a:s-1")).toEqual({ ok: true });
+		expect(useDesktopLayoutStore.getState().getActiveInteraction().sessionSlots).toEqual({
+			slot_a: "s-1",
+			slot_b: "s-2",
+		});
+		expect(store.runCommand("layout.bindSession", { id: "slot_b", sessionId: null })).toEqual({
+			ok: true,
+		});
+		expect(useDesktopLayoutStore.getState().getActiveInteraction().sessionSlots).toEqual({
+			slot_a: "s-1",
+		});
+	});
 });

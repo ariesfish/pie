@@ -3,6 +3,8 @@ import {
 	BUILTIN_BLOCK_KINDS,
 	CODING_LAYOUT_METRICS,
 	LAYOUT_ESCAPE_SHORTCUT,
+	collectVisibleSessionSlots,
+	countSessionBlocks,
 	createCodingLayout,
 	emptyLayoutInteractionState,
 	findLayoutNode,
@@ -10,10 +12,13 @@ import {
 	hasVisibleChatSurface,
 	hasVisibleSidebar,
 	hasVisibleWidgetSurface,
+	isSessionRenderedOnChatSurface,
+	isSessionRenderedOnWidgetSurface,
 	isValidLayoutColor,
 	normalizeDesktopLayout,
 	normalizeShortcut,
 	resolveNodeState,
+	resolveSessionSlotId,
 	sanitizeLayoutInteractionState,
 	validateDesktopLayout,
 	type DesktopLayoutDocument,
@@ -258,5 +263,75 @@ describe("DesktopLayout schema and normalization", () => {
 				}),
 			).toBe(false);
 		}
+	});
+
+	it("sanitizes sessionSlots and evaluates per-session chat/widget visibility across multi-session layouts", () => {
+		const sanitized = sanitizeLayoutInteractionState({
+			sessionSlots: {
+				session_left: "  s-1  ",
+				session_right: "s-2",
+				__proto__: "bad",
+				bad_empty: "   ",
+				bad_num: 42,
+			},
+		});
+		expect(sanitized.sessionSlots).toEqual({
+			session_left: "s-1",
+			session_right: "s-2",
+		});
+
+		const dual: DesktopLayoutDocument = {
+			version: 1,
+			id: "dual-test",
+			name: "Dual Test",
+			root: {
+				type: "row",
+				id: "root",
+				children: [
+					{ type: "block", id: "session_left", size: { weight: 1 }, content: { builtin: "session" } },
+					{ type: "block", id: "session_right", size: { weight: 1 }, content: { builtin: "session", sessionId: "s-declared" } },
+				],
+			},
+		};
+		expect(countSessionBlocks(dual)).toBe(2);
+
+		const empty = emptyLayoutInteractionState();
+		const slots = collectVisibleSessionSlots(dual, empty);
+		expect(slots.hasSplitWorkspace).toBe(false);
+		expect(slots.slots).toHaveLength(2);
+		expect(slots.slots[0]?.isPrimary).toBe(true);
+		expect(slots.slots[1]?.isPrimary).toBe(false);
+		expect(
+			resolveSessionSlotId({
+				nodeId: "session_left",
+				interaction: empty,
+				focusedSessionId: "s-focus",
+				isPrimary: true,
+			}),
+		).toBe("s-focus");
+		expect(
+			resolveSessionSlotId({
+				nodeId: "session_right",
+				declaredSessionId: "s-declared",
+				interaction: empty,
+				focusedSessionId: "s-focus",
+				isPrimary: false,
+			}),
+		).toBe("s-declared");
+
+		// s-focus is on primary slot, s-declared on right slot, s-bg is NOT rendered.
+		expect(isSessionRenderedOnChatSurface(dual, empty, "s-focus", "s-focus")).toBe(true);
+		expect(isSessionRenderedOnChatSurface(dual, empty, "s-declared", "s-focus")).toBe(true);
+		expect(isSessionRenderedOnChatSurface(dual, empty, "s-bg", "s-focus")).toBe(false);
+		expect(isSessionRenderedOnWidgetSurface(dual, empty, "s-bg", "s-focus")).toBe(false);
+
+		// Hiding session_right causes s-declared to become unrendered (fallback dock takes over).
+		const rightHidden = { ...empty, hidden: { session_right: true } };
+		expect(isSessionRenderedOnChatSurface(dual, rightHidden, "s-declared", "s-focus")).toBe(false);
+
+		// Interaction sessionSlots overrides declared sessionId.
+		const rebound = { ...empty, sessionSlots: { session_right: "s-bg" } };
+		expect(isSessionRenderedOnChatSurface(dual, rebound, "s-bg", "s-focus")).toBe(true);
+		expect(isSessionRenderedOnChatSurface(dual, rebound, "s-declared", "s-focus")).toBe(false);
 	});
 });

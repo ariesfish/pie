@@ -19,6 +19,8 @@ import {
 	X,
 } from "lucide-react-native";
 import { useTabsStore } from "@/stores/tabs-store";
+import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
+import { collectVisibleSessionSlots, resolveSessionSlotId } from "@pie/protocol";
 
 import { useUnistyles, StyleSheet } from "react-native-unistyles";
 import {
@@ -197,6 +199,53 @@ export function LeftSidebar() {
 											session={s}
 											selected={s.sessionId === activeSessionId}
 											onPress={() => {
+												const layoutStore = useDesktopLayoutStore.getState();
+												const activeLayout = layoutStore.getActiveLayout();
+												const activeInteraction = layoutStore.getActiveInteraction();
+												const { slots } = collectVisibleSessionSlots(
+													activeLayout,
+													activeInteraction,
+												);
+												if (slots.length > 1) {
+													const currentFocus = useConnectionStore.getState().sessionId;
+													const existingSlot = slots.find(
+														(slot) =>
+															resolveSessionSlotId({
+																nodeId: slot.nodeId,
+																declaredSessionId: slot.declaredSessionId,
+																interaction: activeInteraction,
+																focusedSessionId: currentFocus,
+																isPrimary: slot.isPrimary,
+															}) === s.sessionId,
+													);
+													if (existingSlot) {
+														void useConnectionStore
+															.getState()
+															.focusSession(s.sessionId, s.path || undefined);
+														return;
+													}
+													const focusedSlot =
+														slots.find(
+															(slot) =>
+																resolveSessionSlotId({
+																	nodeId: slot.nodeId,
+																	declaredSessionId: slot.declaredSessionId,
+																	interaction: activeInteraction,
+																	focusedSessionId: currentFocus,
+																	isPrimary: slot.isPrimary,
+																}) === currentFocus,
+														) ?? slots[0];
+													if (focusedSlot) {
+														layoutStore.runCommand("layout.bindSession", {
+															id: focusedSlot.nodeId,
+															sessionId: s.sessionId,
+														});
+													}
+													void useConnectionStore
+														.getState()
+														.focusSession(s.sessionId, s.path || undefined);
+													return;
+												}
 												void useConnectionStore
 													.getState()
 													.switchSession(s.sessionId, s.path || undefined)

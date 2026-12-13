@@ -6,10 +6,9 @@
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
-import { ChatList } from "@/components/chat/chat-list";
-import { Composer } from "@/components/chat/composer";
 import { ExplorerPane } from "@/components/layout/explorer-pane";
 import { LeftSidebar } from "@/components/layout/left-sidebar";
+import { SessionSlotView } from "@/components/layout/session-slot-view";
 import { SplitContainer } from "@/components/layout/split-container";
 import { WorkspaceHeaderBar } from "@/components/layout/workspace-header-bar";
 import { ChangesPanel } from "@/components/panels/changes-panel";
@@ -30,16 +29,17 @@ function SplitWorkspaceBlock(_props: BuiltinBlockProps) {
 }
 
 /**
- * Standalone session chat block. Grounds itself on DESIGN.md `surface0` so
- * custom layouts with dark `appearance` overrides never bleed dark canvas
- * behind host ink text (ADR-0009, feature-mod-authoring-studio/T-003).
+ * Standalone session chat block. Supports single-session zero-chrome rendering
+ * as well as concurrent multi-session slot binding (ADR-0009,
+ * feature-multi-session-layouts/T-003).
  */
-function SessionBlock(_props: BuiltinBlockProps) {
+function SessionBlock({ nodeId, sessionId, props }: BuiltinBlockProps) {
 	return (
-		<View style={styles.sessionHost} testID="builtin-session-host">
-			<ChatList />
-			<Composer />
-		</View>
+		<SessionSlotView
+			nodeId={nodeId}
+			declaredSessionId={sessionId}
+			props={props}
+		/>
 	);
 }
 
@@ -83,17 +83,15 @@ function ExplorerActivityBlock(_props: BuiltinBlockProps) {
 	return <ExplorerHost mode="activity" />;
 }
 
-function WidgetsBlock(_props: BuiltinBlockProps) {
-	return <WidgetsPanel />;
+function WidgetsBlock({ props }: BuiltinBlockProps) {
+	const scopedSessionId =
+		typeof props?.sessionId === "string" && props.sessionId.trim()
+			? props.sessionId.trim()
+			: undefined;
+	return <WidgetsPanel sessionId={scopedSessionId} />;
 }
 
 const styles = StyleSheet.create((theme) => ({
-	sessionHost: {
-		flex: 1,
-		minWidth: 0,
-		minHeight: 0,
-		backgroundColor: theme.colors.surface0,
-	},
 	explorerHost: {
 		flex: 1,
 		minWidth: 0,

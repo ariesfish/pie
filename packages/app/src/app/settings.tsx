@@ -1614,11 +1614,12 @@ function ExtensionsPanel({
 							options={[
 								{ value: "studio", label: t("layout.layoutTemplateStudio") },
 								{ value: "split-mod", label: t("layout.layoutTemplateSplit") },
+								{ value: "dual-session", label: t("layout.layoutTemplateDualSession") },
 							]}
 							value={newLayoutTemplate}
 							onValueChange={(next) => onNewLayoutTemplateChange(next as UiLayoutTemplateKind)}
 						/>
-						{mods.length > 0 ? (
+						{mods.length > 0 && newLayoutTemplate !== "dual-session" ? (
 							<View style={styles.chipRow}>
 								<Pressable
 									accessibilityRole="button"

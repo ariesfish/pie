@@ -251,4 +251,109 @@ describe("pie Mod Bridge contract", () => {
 		);
 		expect(darkAccentVars["--pie-on-accent"]).toBe("#ffffff");
 	});
+
+	it("exposes attachedSessions in snapshot and supports explicit sessionId targeting and layout.bindSession", async () => {
+		const { buildModStateSnapshot } = await import("./mod-bridge");
+		const { applyStoreEvent, resetSessionPoolForTests, useConnectionStore } = await import(
+			"@/stores/connection-store"
+		);
+
+		resetSessionPoolForTests();
+		const requests: Array<{ cmd: string; args: Record<string, unknown> }> = [];
+		const fakeClient = {
+			request: async (cmd: string, args: Record<string, unknown>) => {
+				requests.push({ cmd, args });
+				if (cmd === "session.prompt") return { disposition: "queued" };
+				if (cmd === "ext.action.invoke") {
+					return {
+						action: args.action,
+						toolCallId: "act-bg",
+						content: [],
+						durationMs: 2,
+					};
+				}
+				return {};
+			},
+		};
+		useConnectionStore.setState({
+			conn: fakeClient as never,
+			sessionId: "s-focus",
+			sessionsById: {},
+			streaming: false,
+			permissions: [],
+		});
+		await useConnectionStore.getState().acquireSession("s-focus");
+		await useConnectionStore.getState().acquireSession("s-bg");
+		applyStoreEvent({ ev: "session.run.started", seq: 1, data: { sessionId: "s-bg" } } as never);
+
+		const snap = buildModStateSnapshot();
+		expect(snap.sessionId).toBe("s-focus");
+		expect(snap.attachedSessions).toEqual([
+			{ sessionId: "s-focus", streaming: false, pendingPermissions: 0, focused: true },
+			{ sessionId: "s-bg", streaming: true, pendingPermissions: 0, focused: false },
+		]);
+
+		// Targeted session.prompt routes to s-bg instead of focused s-focus.
+		const promptRes = await handleModBridgeRequest(
+			{ mod: sampleMod, workspaceId: "/ws/bridge", wsUrl: "ws://127.0.0.1:8760", client: fakeClient as never },
+			"run",
+			{ command: "session.prompt", args: { text: "ping bg", sessionId: "s-bg" } },
+		);
+		expect(promptRes).toEqual({ ok: true, data: { disposition: "queued" } });
+		expect(
+			requests.some(
+				(r) =>
+					r.cmd === "session.prompt" &&
+					r.args.sessionId === "s-bg" &&
+					r.args.message === "ping bg",
+			),
+		).toBe(true);
+
+		// Targeted action.invoke routes to s-bg when authorized.
+		const actionRes = await handleModBridgeRequest(
+			{
+				mod: { ...sampleMod, permissions: ["actions"] },
+				workspaceId: "/ws/bridge",
+				wsUrl: "ws://127.0.0.1:8760",
+				client: fakeClient as never,
+			},
+			"action.invoke",
+			{ action: "clip_project_get", args: {}, sessionId: "s-bg" },
+		);
+		expect(actionRes.ok).toBe(true);
+		expect(
+			requests.some(
+				(r) => r.cmd === "ext.action.invoke" && r.args.sessionId === "s-bg",
+			),
+		).toBe(true);
+
+		// layout.bindSession works via ModBridge when active layout has a session block.
+		useDesktopLayoutStore.getState().registerLayouts([
+			{
+				version: 1,
+				id: "dual-mod",
+				name: "Dual Mod",
+				root: {
+					type: "row",
+					id: "root",
+					children: [
+						{ type: "block", id: "slot_1", size: { weight: 1 }, content: { builtin: "session" } },
+						{ type: "block", id: "slot_2", size: { weight: 1 }, content: { builtin: "session" } },
+					],
+				},
+			},
+		]);
+		useDesktopLayoutStore.getState().runCommand("layout.switch", { name: "dual-mod" });
+		const bindRes = await handleModBridgeRequest(
+			{ mod: sampleMod, workspaceId: "/ws/bridge", wsUrl: "ws://127.0.0.1:8760", client: fakeClient as never },
+			"run",
+			{ command: "layout.bindSession", args: { id: "slot_2", sessionId: "s-bg" } },
+		);
+		expect(bindRes).toEqual({ ok: true, data: {} });
+		expect(useDesktopLayoutStore.getState().getActiveInteraction().sessionSlots).toEqual({
+			slot_2: "s-bg",
+		});
+
+		useConnectionStore.setState({ conn: null, sessionId: null, sessionsById: {} });
+	});
 });

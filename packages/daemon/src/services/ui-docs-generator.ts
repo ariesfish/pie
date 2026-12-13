@@ -57,7 +57,7 @@ or create a new file under \`layouts/<name>.json\`.
 - Schema version: \`${DESKTOP_LAYOUT_VERSION}\`; filename \`<name>.json\` must match \`"id": "<name>"\`.
 - Node types: \`row\`, \`column\`, \`stack\` (with \`active\` child id), \`block\`, plus optional \`floating\` overlays (\`edge\`: \`top|right|bottom|left\`, \`align\`: \`start|center|end\`).
 - Built-in blocks: ${blocksList}.
-  - \`session\` blocks accept an optional reserved \`sessionId\` field.
+  - \`session\` blocks support concurrent multi-session layouts: place two or more \`session\` blocks side-by-side (optionally pinning a default \`sessionId\`, or switching interactively per slot via \`layout.bindSession\`). Each slot streams independently with isolated transcripts, tool calls, widgets, and permission cards.
 - Appearance color tokens: ${colorTokensList} (or strict hex \`#rgb\` / \`#rrggbb\`; arbitrary CSS strings are rejected).
 - Host system surfaces (permission cards, settings, error banners) always preserve \`DESIGN.md\` contrast regardless of layout appearance overrides.
 - Unbindable escape shortcut: \`${LAYOUT_ESCAPE_SHORTCUT}\` always restores the shipped \`coding\` layout and resets broken/hidden interaction state. Layouts attempting to rebind it are rejected.
@@ -70,6 +70,7 @@ or create a new file under \`layouts/<name>.json\`.
 - \`layout.select\` \`{ stack, child }\` — switch the active child of a \`stack\`
 - \`layout.switch\` \`{ name? }\` — switch to a named layout (or cycle)
 - \`layout.reset\` \`{ name? }\` — clear persisted interaction overrides for a layout
+- \`layout.bindSession\` \`{ id, sessionId }\` — bind (or unbind with \`null\`) a \`session\` block slot to a specific Pi session id without editing the layout declaration JSON
 
 ## External Mods (\`mods/<name>/\`)
 
@@ -108,11 +109,19 @@ export function generatePieModDts(): string {
 	return `// Generated automatically by @pie/daemon. Do not edit by hand.
 // Matches /pie-mod-sdk.js and packages/app/src/layout/mod-bridge.ts (Bridge v1).
 
+export interface PieAttachedSessionSummary {
+  sessionId: string;
+  streaming: boolean;
+  pendingPermissions: number;
+  focused: boolean;
+}
+
 export interface PieModStateSnapshot {
   workspaceId: string | null;
   activeLayoutId: string;
   sessionId: string | null;
   streaming: boolean;
+  attachedSessions: PieAttachedSessionSummary[];
   shared: Record<string, unknown>;
   widgets: Array<{ key: string; lines: string[]; placement?: string }>;
   toolCalls: Array<{ toolCallId: string; toolName: string; status: string }>;
@@ -166,6 +175,7 @@ export type PieLayoutCommand =
   | "layout.select"
   | "layout.switch"
   | "layout.reset"
+  | "layout.bindSession"
   | "session.prompt"
   | "ui.sampleExtension.install";
 
@@ -192,7 +202,7 @@ export interface PieModApi {
   writeFile(path: string, content: string, expectedRevision?: string): Promise<unknown>;
   getMediaUrl(path: string): Promise<string>;
   getMediaTicket(path: string): Promise<PieMediaTicketInfo>;
-  invokeAction(action: string, args?: Record<string, unknown>): Promise<PieExtActionResult>;
+  invokeAction(action: string, args?: Record<string, unknown>, sessionId?: string): Promise<PieExtActionResult>;
   reportError(message: string, detail?: string): void;
 }
 

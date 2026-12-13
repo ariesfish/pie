@@ -721,6 +721,51 @@ try {
 	});
 	ok("clip-studio shipped showcase + extension actions", `reloaded=${clipInstall.reloadedSessions}`);
 
+	// --- Multi-Session Concurrent Layouts (feature-multi-session-layouts/T-005) ---
+	if (!clipLayouts.layouts.some((l: any) => l.id === "dual-session")) {
+		throw new Error("shipped dual-session layout missing from ui.layouts.list");
+	}
+	const createdDual = await request("ui.layouts.create", {
+		workspaceId: workspace,
+		id: "smoke-dual",
+		name: "Smoke Dual",
+		scope: "project",
+		template: "dual-session",
+	});
+	if (createdDual.summary?.id !== "smoke-dual") {
+		throw new Error(`unexpected dual-session create result: ${JSON.stringify(createdDual)}`);
+	}
+	const dualA = await request("session.create", { workspaceId: workspace });
+	const dualB = await request("session.create", { workspaceId: workspace });
+	const evCursor = events.length;
+	await request("session.attach", { sessionId: dualA.sessionId, as: "readwrite" });
+	await request("session.attach", { sessionId: dualB.sessionId, as: "readwrite" });
+	const snapWait = await new Promise<{ a: boolean; b: boolean }>((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error("dual concurrent session snapshots timed out")), 6000);
+		const tick = () => {
+			const slice = events.slice(evCursor);
+			const a = slice.some(
+				(e) => e.ev === "session.snapshot" && (e.data.snapshot as any)?.sessionId === dualA.sessionId,
+			);
+			const b = slice.some(
+				(e) => e.ev === "session.snapshot" && (e.data.snapshot as any)?.sessionId === dualB.sessionId,
+			);
+			if (a && b) {
+				clearTimeout(timer);
+				resolve({ a, b });
+			} else {
+				setTimeout(tick, 40);
+			}
+		};
+		tick();
+	});
+	if (!snapWait.a || !snapWait.b) {
+		throw new Error("expected concurrent snapshots for both attached sessions");
+	}
+	await request("session.detach", { sessionId: dualA.sessionId });
+	await request("session.detach", { sessionId: dualB.sessionId });
+	ok("multi-session concurrent attach + dual-session layout/template", `${dualA.sessionId} + ${dualB.sessionId}`);
+
 	ws.close();
 	await server.stop();
 	rmSync(dir, { recursive: true, force: true });

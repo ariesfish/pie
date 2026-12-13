@@ -11,6 +11,7 @@ import {
 	UI_MOD_PERMISSIONS,
 } from "@pie/protocol";
 import { PIE_MOD_SDK_SOURCE } from "../src/services/ui-http-service.js";
+import { buildLayoutTemplateDocument } from "../src/services/ui-scaffolds.js";
 import {
 	generatePieModDts,
 	generatePieUiAgentsMd,
@@ -219,5 +220,32 @@ describe("Agent self-authoring UI loop (T-007): generated docs & headless valida
 		const lowRes = validateUiPath(lowContrastLayout, { workspaceDir: wsDir });
 		expect(lowRes.ok).toBe(true);
 		expect(lowRes.warnings.some((w) => w.includes("low contrast"))).toBe(true);
+	});
+
+	it("ships valid dual-session layout, dual-session scaffold template, and multi-session ModBridge docs", () => {
+		const shippedDual = join(process.cwd(), "packages/daemon/shipped-ui/layouts/dual-session.json");
+		expect(existsSync(shippedDual)).toBe(true);
+		const check = validateUiPath(shippedDual);
+		expect(check.ok).toBe(true);
+		expect(check.warnings).toEqual([]);
+
+		const templated = buildLayoutTemplateDocument({
+			id: "team-dual",
+			name: "Team Dual",
+			template: "dual-session",
+		});
+		const tempPath = join(root, "team-dual.json");
+		writeFileSync(tempPath, JSON.stringify(templated, null, 2), "utf8");
+		const tplCheck = validateUiPath(tempPath);
+		expect(tplCheck.ok).toBe(true);
+
+		const agentsMd = generatePieUiAgentsMd();
+		const dts = generatePieModDts();
+		expect(agentsMd).toContain("layout.bindSession");
+		expect(dts).toContain("attachedSessions");
+		expect(dts).toContain("layout.bindSession");
+		expect(dts).toContain("sessionId?: string");
+		// Verify updated PIE_MOD_SDK_SOURCE still compiles cleanly in V8.
+		expect(() => new vm.Script(PIE_MOD_SDK_SOURCE)).not.toThrow();
 	});
 });

@@ -10,7 +10,11 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 
-import { useConnectionStore, useSessionTimeline } from "@/stores/connection-store";
+import {
+	getSessionRuntime,
+	useConnectionStore,
+	useSessionTimeline,
+} from "@/stores/connection-store";
 import { StreamItemRow } from "@/components/chat/stream-row";
 import { PermissionCard } from "@/components/chat/permission-card";
 import { PermissionBatchBar } from "@/components/chat/permission-batch-bar";
@@ -23,22 +27,23 @@ import { resolveStreamRenderStrategy } from "@/agent-stream/strategy-resolver";
 import type { StreamViewportHandle } from "@/agent-stream/strategy";
 import { DEFAULT_CONTENT_MAX_WIDTH } from "@/styles/theme";
 
-export function ChatList() {
+export function ChatList({ sessionId: sessionIdProp }: { sessionId?: string | null } = {}) {
 	const { t } = useTranslation();
-	const timeline = useSessionTimeline();
-	const olderHistory = useConnectionStore((s) => s.olderHistory);
+	const focusedSessionId = useConnectionStore((s) => s.sessionId);
+	const sessionIdNow = sessionIdProp ?? focusedSessionId;
+	const timeline = useSessionTimeline(sessionIdNow);
+	const olderHistory = useConnectionStore((s) => getSessionRuntime(s, sessionIdNow).olderHistory);
 	const loadOlderEntries = useConnectionStore((s) => s.loadOlderEntries);
-	const streaming = useConnectionStore((s) => s.streaming);
-	const deltaText = useConnectionStore((s) => s.deltaText);
-	const deltaKind = useConnectionStore((s) => s.deltaKind);
-	const queue = useConnectionStore((s) => s.queue);
-	const widgets = useConnectionStore((s) => s.widgets);
-	const toolCalls = useConnectionStore((s) => s.toolCalls);
-	const hasPermission = useConnectionStore((s) => s.permissions.length > 0);
-	const permissions = useConnectionStore((s) => s.permissions);
+	const streaming = useConnectionStore((s) => getSessionRuntime(s, sessionIdNow).streaming);
+	const deltaText = useConnectionStore((s) => getSessionRuntime(s, sessionIdNow).deltaText);
+	const deltaKind = useConnectionStore((s) => getSessionRuntime(s, sessionIdNow).deltaKind);
+	const queue = useConnectionStore((s) => getSessionRuntime(s, sessionIdNow).queue);
+	const widgets = useConnectionStore((s) => getSessionRuntime(s, sessionIdNow).widgets);
+	const toolCalls = useConnectionStore((s) => getSessionRuntime(s, sessionIdNow).toolCalls);
+	const permissions = useConnectionStore((s) => getSessionRuntime(s, sessionIdNow).permissions);
+	const hasPermission = permissions.length > 0;
 	const viewportRef = useRef<StreamViewportHandle | null>(null);
 
-	const sessionIdNow = useConnectionStore((s) => s.sessionId);
 	const { aboveEditor: liveWidgets } = useMemo(() => {
 		const sessionWidgets = Object.values(widgets).filter(
 			(w) => w.sessionId === sessionIdNow,
@@ -121,7 +126,7 @@ export function ChatList() {
 						!(queued > 0 && !streaming) &&
 						!hasPermission ? null : (
 							<View style={styles.aux}>
-								<PermissionBatchBar />
+								<PermissionBatchBar sessionId={sessionIdNow} />
 								{permissions.map((card) => (
 									<PermissionCard key={card.requestId} card={card} />
 								))}
@@ -147,7 +152,7 @@ export function ChatList() {
 				routeBottomAnchorRequest: null,
 				isAuthoritativeHistoryReady: true,
 				onNearBottomChange: () => {},
-				onNearHistoryStart: loadOlderEntries,
+				onNearHistoryStart: () => loadOlderEntries(sessionIdNow),
 				isLoadingOlderHistory: olderHistory.loading,
 				hasOlderHistory: olderHistory.hasMore,
 				olderHistoryProgressKey: olderHistory.cursor,

@@ -186,6 +186,8 @@ export interface DesktopLayoutInteractionState {
 	hidden: Record<string, boolean>;
 	activeStack: Record<string, string>;
 	floatingPositions: Record<string, { edge: LayoutFloatEdge; align: LayoutFloatAlign }>;
+	/** Interactive per-node session binding overrides (nodeId -> sessionId). */
+	sessionSlots: Record<string, string>;
 }
 
 export function emptyLayoutInteractionState(): DesktopLayoutInteractionState {
@@ -194,6 +196,7 @@ export function emptyLayoutInteractionState(): DesktopLayoutInteractionState {
 		hidden: {},
 		activeStack: {},
 		floatingPositions: {},
+		sessionSlots: {},
 	};
 }
 
@@ -809,6 +812,16 @@ export function sanitizeLayoutInteractionState(input: unknown): DesktopLayoutInt
 			}
 		}
 	}
+	if (isRecord(input.sessionSlots)) {
+		for (const [k, v] of Object.entries(input.sessionSlots)) {
+			if (isSafeRecordKey(k) && typeof v === "string") {
+				const trimmed = v.trim();
+				if (trimmed.length > 0 && trimmed.length <= 128 && !FORBIDDEN_KEYS.has(trimmed)) {
+					out.sessionSlots[k] = trimmed;
+				}
+			}
+		}
+	}
 	return out;
 }
 
@@ -937,4 +950,189 @@ export function hasVisibleWidgetSurface(
 	interaction: DesktopLayoutInteractionState,
 ): boolean {
 	return hasVisibleBuiltinBlock(layout, interaction, ["session", "split_workspace", "widgets"]);
+}
+
+export interface VisibleSessionSlotInfo {
+	nodeId: string;
+	declaredSessionId?: string;
+	boundSessionId?: string;
+	/** True for the first declared `session` block in the layout document. */
+	isPrimary: boolean;
+}
+
+/** Collects all `builtin: "session"` node/float IDs in deterministic DFS order. */
+export function collectSessionBlockIds(layout: DesktopLayoutDocument): string[] {
+	const ids: string[] = [];
+	const walk = (node: LayoutNode): void => {
+		if (node.floating) {
+			for (const item of node.floating) {
+				if ("builtin" in item.content && item.content.builtin === "session") {
+					ids.push(item.id);
+				}
+			}
+		}
+		if (node.type === "block") {
+			if ("builtin" in node.content && node.content.builtin === "session") {
+				ids.push(node.id);
+			}
+			return;
+		}
+		for (const child of node.children) {
+			walk(child);
+		}
+	};
+	walk(layout.root);
+	return ids;
+}
+
+/** Counts how many `builtin: "session"` blocks exist in the layout document. */
+export function countSessionBlocks(layout: DesktopLayoutDocument): number {
+	return collectSessionBlockIds(layout).length;
+}
+
+/**
+ * Resolves the effective sessionId for a `session` block slot:
+ * `interaction.sessionSlots[nodeId]` > declared `content.sessionId` >
+ * (primary slot falls back to `focusedSessionId`; secondary unbound slots return `null`).
+ */
+export function resolveSessionSlotId(opts: {
+	nodeId: string;
+	declaredSessionId?: string;
+	interaction: DesktopLayoutInteractionState;
+	focusedSessionId: string | null;
+	isPrimary: boolean;
+}): string | null {
+	const slots = opts.interaction.sessionSlots ?? {};
+	if (Object.hasOwn(slots, opts.nodeId) && slots[opts.nodeId]) {
+		return slots[opts.nodeId]!;
+	}
+	if (opts.declaredSessionId && opts.declaredSessionId.trim()) {
+		return opts.declaredSessionId.trim();
+	}
+	return opts.isPrimary ? opts.focusedSessionId : null;
+}
+
+/** Collects currently visible `session` blocks and whether a `split_workspace` block is visible. */
+export function collectVisibleSessionSlots(
+	layout: DesktopLayoutDocument,
+	interaction: DesktopLayoutInteractionState,
+): { hasSplitWorkspace: boolean; slots: VisibleSessionSlotInfo[] } {
+	const allIds = collectSessionBlockIds(layout);
+	const primaryId = allIds[0] ?? null;
+	const slots: VisibleSessionSlotInfo[] = [];
+	const sessionSlots = interaction.sessionSlots ?? {};
+	let hasSplitWorkspace = false;
+
+	const recordContent = (nodeId: string, content: LayoutBlockContent) => {
+		if (!("builtin" in content)) return;
+		if (content.builtin === "split_workspace") {
+			hasSplitWorkspace = true;
+		} else if (content.builtin === "session") {
+			slots.push({
+				nodeId,
+				declaredSessionId: content.sessionId,
+				boundSessionId: Object.hasOwn(sessionSlots, nodeId)
+					? sessionSlots[nodeId]
+					: undefined,
+				isPrimary: nodeId === primaryId,
+			});
+		}
+	};
+
+	const walk = (node: LayoutNode): void => {
+		const resolved = resolveNodeState(node, interaction);
+		if (resolved.hidden) return;
+
+		if (node.floating) {
+			for (const item of node.floating) {
+				const floatHidden = Object.hasOwn(interaction.hidden, item.id)
+					? Boolean(interaction.hidden[item.id])
+					: Boolean(item.hidden);
+				if (!floatHidden) {
+					recordContent(item.id, item.content);
+				}
+			}
+		}
+
+		if (node.type === "block") {
+			recordContent(node.id, node.content);
+			return;
+		}
+		if (node.type === "stack") {
+			const activeId = resolved.activeChildId ?? node.active;
+			const activeChild =
+				node.children.find((child) => child.id === activeId) ?? node.children[0];
+			if (activeChild) walk(activeChild);
+			return;
+		}
+		for (const child of node.children) {
+			walk(child);
+		}
+	};
+
+	walk(layout.root);
+	return { hasSplitWorkspace, slots };
+}
+
+/**
+ * True when `sessionId` is currently rendered inline by a visible `session`
+ * slot or a visible `split_workspace` session tab. Used by `HostSystemOverlay`
+ * so background/unmounted attached sessions surface fallback permission cards
+ * without duplicating inline cards (CONSTRAINTS C8).
+ */
+export function isSessionRenderedOnChatSurface(
+	layout: DesktopLayoutDocument,
+	interaction: DesktopLayoutInteractionState,
+	sessionId: string,
+	focusedSessionId: string | null,
+	visibleSplitSessionIds?: ReadonlySet<string>,
+): boolean {
+	if (!sessionId) return false;
+	const { hasSplitWorkspace, slots } = collectVisibleSessionSlots(layout, interaction);
+	if (hasSplitWorkspace) {
+		if (visibleSplitSessionIds && visibleSplitSessionIds.size > 0) {
+			if (visibleSplitSessionIds.has(sessionId)) return true;
+		} else if (sessionId === focusedSessionId) {
+			return true;
+		}
+	}
+	for (const slot of slots) {
+		const effective = resolveSessionSlotId({
+			nodeId: slot.nodeId,
+			declaredSessionId: slot.declaredSessionId,
+			interaction,
+			focusedSessionId,
+			isPrimary: slot.isPrimary,
+		});
+		if (effective === sessionId) return true;
+	}
+	return false;
+}
+
+/**
+ * True when `sessionId`'s extension widgets are currently rendered on a visible
+ * chat surface or a visible `widgets` block.
+ */
+export function isSessionRenderedOnWidgetSurface(
+	layout: DesktopLayoutDocument,
+	interaction: DesktopLayoutInteractionState,
+	sessionId: string,
+	focusedSessionId: string | null,
+	visibleSplitSessionIds?: ReadonlySet<string>,
+): boolean {
+	if (
+		isSessionRenderedOnChatSurface(
+			layout,
+			interaction,
+			sessionId,
+			focusedSessionId,
+			visibleSplitSessionIds,
+		)
+	) {
+		return true;
+	}
+	if (sessionId === focusedSessionId && hasVisibleBuiltinBlock(layout, interaction, ["widgets"])) {
+		return true;
+	}
+	return false;
 }

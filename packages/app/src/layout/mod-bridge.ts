@@ -14,7 +14,7 @@ import {
 
 import { resolveDaemonTicketUrl } from "@/lib/daemon-http";
 import { pickAccessibleForeground } from "@/utils/color";
-import { useConnectionStore } from "@/stores/connection-store";
+import { collectActiveSessionSlices, useConnectionStore } from "@/stores/connection-store";
 import {
 	useDesktopLayoutStore,
 	type LayoutCommandArgsMap,
@@ -42,11 +42,19 @@ export interface ModThemeColorsInput {
 	statusDanger?: string;
 }
 
+export interface ModAttachedSessionSummary {
+	sessionId: string;
+	streaming: boolean;
+	pendingPermissions: number;
+	focused: boolean;
+}
+
 export interface ModStateSnapshot {
 	workspaceId: string | null;
 	activeLayoutId: string;
 	sessionId: string | null;
 	streaming: boolean;
+	attachedSessions: ModAttachedSessionSummary[];
 	shared: Record<string, unknown>;
 	widgets: Array<{ key: string; lines: string[]; placement?: string }>;
 	toolCalls: Array<{ toolCallId: string; toolName: string; status: string }>;
@@ -111,11 +119,18 @@ export function buildModThemeCssVars(
 export function buildModStateSnapshot(): ModStateSnapshot {
 	const layoutState = useDesktopLayoutStore.getState();
 	const connState = useConnectionStore.getState();
+	const attachedSessions = collectActiveSessionSlices(connState).map((slice) => ({
+		sessionId: slice.sessionId,
+		streaming: slice.streaming,
+		pendingPermissions: slice.permissions.length,
+		focused: slice.sessionId === connState.sessionId,
+	}));
 	return {
 		workspaceId: layoutState.workspaceKey,
 		activeLayoutId: layoutState.activeLayoutId,
 		sessionId: connState.sessionId,
 		streaming: connState.streaming,
+		attachedSessions,
 		shared: { ...layoutState.sharedValues },
 		widgets: Object.values(connState.widgets).map((w) => ({
 			key: w.key,
@@ -136,6 +151,7 @@ const LAYOUT_COMMANDS = new Set<string>([
 	"layout.select",
 	"layout.switch",
 	"layout.reset",
+	"layout.bindSession",
 ]);
 
 export async function handleModBridgeRequest(
@@ -166,9 +182,13 @@ export async function handleModBridgeRequest(
 					cmdArgs.delivery === "steer" || cmdArgs.delivery === "followUp"
 						? cmdArgs.delivery
 						: "auto";
+				const targetSessionId =
+					typeof cmdArgs.sessionId === "string" && cmdArgs.sessionId.trim()
+						? cmdArgs.sessionId.trim()
+						: undefined;
 				const disposition = await useConnectionStore
 					.getState()
-					.sendPrompt(text, delivery);
+					.sendPrompt(text, delivery, undefined, targetSessionId);
 				return { ok: true, data: { disposition } };
 			}
 			if (command === "ui.sampleExtension.install") {
@@ -281,7 +301,11 @@ export async function handleModBridgeRequest(
 			if (!ctx.client) return { ok: false, error: "not_connected" };
 			const action = typeof args.action === "string" ? args.action.trim() : "";
 			if (!action) return { ok: false, error: "invalid_args" };
-			const sessionId = useConnectionStore.getState().sessionId;
+			const explicitSessionId =
+				typeof args.sessionId === "string" && args.sessionId.trim()
+					? args.sessionId.trim()
+					: null;
+			const sessionId = explicitSessionId ?? useConnectionStore.getState().sessionId;
 			if (!sessionId) return { ok: false, error: "no_active_session" };
 			const actionArgs =
 				args.args && typeof args.args === "object" && !Array.isArray(args.args)

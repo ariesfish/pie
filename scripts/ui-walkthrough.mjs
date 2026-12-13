@@ -135,6 +135,7 @@ async function main() {
 		await runWorkbenchHardeningEvidence(scratch, workspace, agentDir);
 		await runPiGovernanceEvidence(scratch);
 		await runAuthoringStudioEvidence(scratch, agentDir);
+		await runMultiSessionEvidence(scratch);
 	} catch (error) {
 		results.push(`CRASH ${String(error?.stack || error)}`);
 		process.exitCode = 1;
@@ -1847,6 +1848,191 @@ async function runAuthoringStudioEvidence(scratch, agentDir) {
 			"A4 Compact viewport keeps companion view without mounting clip-timeline desktop Mod",
 			compactNoClipIframe,
 			`clipIframeCount=${await page.locator('iframe[data-mod-id="clip-timeline"]').count()}`,
+		);
+	} finally {
+		wire.ws.close();
+		await browser.close();
+	}
+}
+
+/**
+ * feature-multi-session-layouts/T-001..T-005 end-to-end browser verification:
+ *   M1 Switch to shipped `dual-session` layout -> 2 side-by-side session slots, right unbound picker
+ *   M2 Create second independent session inside right slot -> distinct bound sessions + distinct Composer DOM IDs
+ *   M3 Concurrent live extension widgets & status updates on both sessions -> strict slot isolation + focus switch
+ *   M4 Compact guard + single-session layouts keep zero extra slot chrome
+ */
+async function runMultiSessionEvidence(scratch) {
+	const { chromium } = loadPlaywright();
+	const browser = await chromium.launch({ channel: "chrome", headless: true });
+	const wire = new WirePeer(`ws://127.0.0.1:${DAEMON_PORT}`, TOKEN);
+	try {
+		await wire.open;
+		await sleep(200);
+
+		const dualWs = join(scratch, "dual-session-ws");
+		mkdirSync(join(dualWs, ".pi", "extensions"), { recursive: true });
+		writeFileSync(join(dualWs, "README.md"), "# Dual Session Fixture\n", "utf8");
+		writeFileSync(
+			join(dualWs, ".pi", "extensions", "dual-probe.js"),
+			`export default function (pi) {
+  pi.registerTool({
+    name: "dual_emit_widget",
+    label: "Dual Slot Probe",
+    description: "Publishes slot-scoped widget and status to verify concurrent multi-session isolation",
+    parameters: {
+      type: "object",
+      properties: {
+        tag: { type: "string" },
+        label: { type: "string" },
+      },
+      required: ["tag", "label"],
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      ctx.ui.setWidget("slot-probe", [params.label, "Track: " + params.tag], { placement: "aboveEditor" });
+      ctx.ui.setStatus("slot", params.tag);
+      return { content: [{ type: "text", text: params.tag }], details: { tag: params.tag } };
+    },
+  });
+}\n`,
+			"utf8",
+		);
+
+		const dualUrl = `http://127.0.0.1:${STATIC_PORT}/?url=${encodeURIComponent(`ws://127.0.0.1:${DAEMON_PORT}`)}&token=${TOKEN}&workspace=${encodeURIComponent(dualWs)}`;
+		const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+		await page.goto(dualUrl, { waitUntil: "networkidle" });
+		await sleep(2000);
+
+		// Trust workspace so dual-probe.js loads on both sessions, then open initial session.
+		const trustBtn = page.getByTestId("project-trust-confirm");
+		if (await trustBtn.isVisible().catch(() => false)) {
+			await trustBtn.click();
+			await sleep(800);
+		}
+		await page.getByLabel("New session", { exact: false }).first().click();
+		await sleep(400);
+		await page.getByText("Start session", { exact: true }).first().click();
+		await sleep(1600);
+
+		// Record first open session id on daemon.
+		const listBefore = await wire.request("session.list", { workspaceId: dualWs });
+		const firstSessionId = listBefore.sessions?.find((s) => s.open)?.sessionId;
+		if (!firstSessionId) {
+			throw new Error("expected initial session for dual-session-ws");
+		}
+		const codingSlotHeadersBefore = await page.locator('[data-testid^="session-slot-header-"]').count();
+
+		// --- M1: Switch to shipped dual-session layout ---
+		await page.getByTestId("layout-switcher-trigger").click();
+		await sleep(300);
+		await page.getByTestId("layout-menu-item-dual-session").click();
+		await sleep(900);
+
+		const leftSlot = page.getByTestId("session-slot-session_left");
+		const rightSlot = page.getByTestId("session-slot-session_right");
+		await leftSlot.waitFor({ state: "visible", timeout: 8000 });
+		await rightSlot.waitFor({ state: "visible", timeout: 8000 });
+		const leftBox = await leftSlot.boundingBox();
+		const rightBox = await rightSlot.boundingBox();
+		const rightPickerVisible = await page
+			.getByTestId("session-slot-picker-session_right")
+			.isVisible()
+			.catch(() => false);
+		await shot(page, "34-dual-session-initial");
+
+		check(
+			"M1 Dual Sessions layout mounts two side-by-side session slots with calm unbound secondary picker",
+			Boolean(leftBox && rightBox && leftBox.x < rightBox.x && leftBox.width > 450 && rightBox.width > 450) &&
+				rightPickerVisible,
+			`left=${leftBox?.width}x${leftBox?.height}@${leftBox?.x} right=${rightBox?.width}x${rightBox?.height}@${rightBox?.x} picker=${rightPickerVisible}`,
+		);
+
+		// --- M2: Create second independent session directly inside right slot ---
+		await page.getByTestId("session-slot-create-session_right").click();
+		await page
+			.locator("#pie-composer-input-slot-session_right")
+			.waitFor({ state: "visible", timeout: 10000 });
+		await sleep(800);
+
+		const listAfter = await wire.request("session.list", { workspaceId: dualWs });
+		const secondSessionId = listAfter.sessions?.find((s) => s.sessionId !== firstSessionId)?.sessionId;
+
+		const leftInput = page.locator("#pie-composer-input-slot-session_left");
+		const rightInput = page.locator("#pie-composer-input-slot-session_right");
+		await leftInput.fill("Draft in left session");
+		await rightInput.fill("Draft in right session");
+		await sleep(250);
+		const leftDraft = await leftInput.inputValue();
+		const rightDraft = await rightInput.inputValue();
+		await shot(page, "35-dual-session-bound");
+
+		check(
+			"M2 Secondary slot creates and binds an independent session with distinct Composer DOM IDs and drafts",
+			Boolean(secondSessionId && secondSessionId !== firstSessionId) &&
+				leftDraft === "Draft in left session" &&
+				rightDraft === "Draft in right session",
+			`first=${firstSessionId} second=${secondSessionId} leftDraft="${leftDraft}" rightDraft="${rightDraft}"`,
+		);
+
+		// --- M3: Concurrent live widgets & status across both sessions with strict isolation ---
+		await Promise.all([
+			wire.request("ext.action.invoke", {
+				sessionId: firstSessionId,
+				action: "dual_emit_widget",
+				args: { tag: "ALPHA", label: "Left Track Ready" },
+			}),
+			wire.request("ext.action.invoke", {
+				sessionId: secondSessionId,
+				action: "dual_emit_widget",
+				args: { tag: "BETA", label: "Right Track Active" },
+			}),
+		]);
+		await sleep(800);
+
+		const leftHasAlpha = await leftSlot.getByText("Left Track Ready").isVisible().catch(() => false);
+		const leftHasBeta = await leftSlot.getByText("Right Track Active").isVisible().catch(() => false);
+		const rightHasBeta = await rightSlot.getByText("Right Track Active").isVisible().catch(() => false);
+		const rightHasAlpha = await rightSlot.getByText("Left Track Ready").isVisible().catch(() => false);
+
+		// Clicking left composer focuses first session -> header status strip updates to ALPHA;
+		// clicking right composer focuses second session -> header status strip updates to BETA.
+		await leftInput.click();
+		await sleep(400);
+		const statusOnLeft = (await page.getByTestId("ext-status-strip").textContent().catch(() => "")) ?? "";
+		await rightInput.click();
+		await sleep(400);
+		const statusOnRight = (await page.getByTestId("ext-status-strip").textContent().catch(() => "")) ?? "";
+		await shot(page, "36-dual-session-concurrent-live");
+
+		check(
+			"M3 Both sessions receive concurrent live extension updates with strict slot isolation and instant focus sync",
+			leftHasAlpha &&
+				!leftHasBeta &&
+				rightHasBeta &&
+				!rightHasAlpha &&
+				statusOnLeft.includes("ALPHA") &&
+				statusOnRight.includes("BETA"),
+			`leftAlpha=${leftHasAlpha} leftBeta=${leftHasBeta} rightBeta=${rightHasBeta} rightAlpha=${rightHasAlpha} statusLeft="${statusOnLeft.trim()}" statusRight="${statusOnRight.trim()}"`,
+		);
+
+		// --- M4: Compact guard + single-session layouts retain zero extra slot chrome ---
+		await page.setViewportSize({ width: 390, height: 844 });
+		await sleep(500);
+		const compactSlotCount = await page.locator('[data-testid^="session-slot-header-"]').count();
+
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await sleep(400);
+		await page.getByTestId("layout-switcher-trigger").click();
+		await sleep(250);
+		await page.getByTestId("layout-menu-item-coding").click();
+		await sleep(600);
+		const codingSlotHeadersAfter = await page.locator('[data-testid^="session-slot-header-"]').count();
+
+		check(
+			"M4 Compact viewport omits desktop dual slots and coding layout retains zero extra slot chrome",
+			codingSlotHeadersBefore === 0 && compactSlotCount === 0 && codingSlotHeadersAfter === 0,
+			`codingBefore=${codingSlotHeadersBefore} compact=${compactSlotCount} codingAfter=${codingSlotHeadersAfter}`,
 		);
 	} finally {
 		wire.ws.close();

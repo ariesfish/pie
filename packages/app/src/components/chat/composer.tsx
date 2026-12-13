@@ -29,6 +29,7 @@ import { FileMentionPopover } from "./composer/file-mention";
 
 import { useOptionalToast } from "@/contexts/toast-api-context";
 import {
+	getSessionRuntime,
 	useConnectionStore,
 	type SendDisposition,
 } from "@/stores/connection-store";
@@ -76,20 +77,33 @@ async function indexWorkspaceFiles(
 	return files.sort();
 }
 
-export function Composer() {
+export function Composer({
+	sessionId: sessionIdProp,
+	slotId,
+	onInteract,
+}: {
+	sessionId?: string | null;
+	slotId?: string;
+	onInteract?: () => void;
+} = {}) {
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
 	const toast = useOptionalToast();
 	const conn = useConnectionStore((s) => s.conn);
-	const streaming = useConnectionStore((s) => s.streaming);
-	const sessionId = useConnectionStore((s) => s.sessionId);
+	const focusedSessionId = useConnectionStore((s) => s.sessionId);
+	const sessionId = sessionIdProp ?? focusedSessionId;
+	const streaming = useConnectionStore((s) => getSessionRuntime(s, sessionId).streaming);
 	const workspaceId = useWorkspaceStore((s) => s.workspaceId);
 	const sendPrompt = useConnectionStore((s) => s.sendPrompt);
 	const abortRun = useConnectionStore((s) => s.abortRun);
 	const clearError = useConnectionStore((s) => s.clearError);
-	const pendingEditorText = useConnectionStore((s) => s.pendingEditorText);
+	const pendingEditorText = useConnectionStore(
+		(s) => getSessionRuntime(s, sessionId).pendingEditorText,
+	);
 	const clearPendingEditorText = useConnectionStore((s) => s.clearPendingEditorText);
-	const widgets = useConnectionStore((s) => s.widgets);
+	const widgets = useConnectionStore((s) => getSessionRuntime(s, sessionId).widgets);
+	const inputDomId = slotId ? `pie-composer-input-${slotId}` : "pie-composer-input";
+	const cardDomId = slotId ? `pie-composer-card-${slotId}` : "pie-composer-card";
 	const belowWidgets = useMemo(
 		() =>
 			splitWidgetsByPlacement(
@@ -183,7 +197,7 @@ export function Composer() {
 			setMentionDismissedAt(null);
 			setMentionIndex(0);
 			if (typeof document !== "undefined") {
-				const node = document.getElementById("pie-composer-input") as HTMLTextAreaElement | null;
+				const node = document.getElementById(inputDomId) as HTMLTextAreaElement | null;
 				if (node) {
 					requestAnimationFrame(() => {
 						node.focus();
@@ -196,7 +210,7 @@ export function Composer() {
 				}
 			}
 		},
-		[activeMention, draft],
+		[activeMention, draft, inputDomId],
 	);
 
 	// Reset cached file index when switching workspaces.
@@ -253,8 +267,8 @@ export function Composer() {
 		if (!pendingEditorText) return;
 		setDraft(pendingEditorText.text);
 		setCursorPos(pendingEditorText.text.length);
-		clearPendingEditorText();
-	}, [pendingEditorText, clearPendingEditorText]);
+		clearPendingEditorText(sessionId);
+	}, [pendingEditorText, clearPendingEditorText, sessionId]);
 
 	const mentionStateRef = useRef<{
 		active: ActiveFileMention | null;
@@ -287,7 +301,8 @@ export function Composer() {
 	useEffect(() => {
 		if (typeof document === "undefined") return;
 		const node =
-			document.getElementById("pie-composer-input") ?? document.querySelector("textarea");
+			document.getElementById(inputDomId) ??
+			(slotId ? null : document.querySelector("textarea"));
 		if (!node) return;
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.isComposing) return;
@@ -348,12 +363,12 @@ export function Composer() {
 			node.removeEventListener("keydown", onKeyDown);
 			node.removeEventListener("paste", onPaste as EventListener);
 		};
-	}, [streaming, sessionId]);
+	}, [streaming, sessionId, inputDomId, slotId]);
 
 	// Web drag-and-drop image attach on the Composer card.
 	useEffect(() => {
 		if (typeof document === "undefined") return;
-		const card = document.getElementById("pie-composer-card");
+		const card = document.getElementById(cardDomId);
 		if (!card) return;
 		let depth = 0;
 		const hasFiles = (dt: DataTransfer | null): boolean =>
@@ -394,7 +409,7 @@ export function Composer() {
 			card.removeEventListener("dragleave", onDragLeave as EventListener);
 			card.removeEventListener("drop", onDrop as EventListener);
 		};
-	}, [sessionId]);
+	}, [sessionId, cardDomId]);
 
 	const submit = async (delivery: Delivery) => {
 		const text = draft.trim();
@@ -406,6 +421,7 @@ export function Composer() {
 			text,
 			delivery,
 			images.length > 0 ? images.map(({ data, mimeType }) => ({ data, mimeType })) : undefined,
+			sessionId,
 		);
 		if (disposition === "queued" || disposition === "busy-confirmed") {
 			setDraft("");
@@ -440,7 +456,7 @@ export function Composer() {
 					/>
 				) : null}
 				<View
-					nativeID="pie-composer-card"
+					nativeID={cardDomId}
 					testID="composer-card"
 					style={[styles.card, dragOver && styles.cardDragOver]}
 				>
@@ -453,15 +469,16 @@ export function Composer() {
 					    the affordance (attach / model / thinking / send) runs along
 					    the bottom edge of the card. */}
 					<TextInput
-						nativeID="pie-composer-input"
+						nativeID={inputDomId}
 						placeholder={streaming ? t("chat.placeholderStreaming") : t("chat.placeholder")}
 						placeholderTextColor={theme.colors.foregroundExtraMuted}
 						multiline
 						value={draft}
+						onFocus={onInteract}
 						onChangeText={(next) => {
 							setDraft(next);
 							if (typeof document !== "undefined") {
-								const el = document.getElementById("pie-composer-input") as HTMLTextAreaElement | null;
+								const el = document.getElementById(inputDomId) as HTMLTextAreaElement | null;
 								setCursorPos(el?.selectionEnd ?? next.length);
 							} else {
 								setCursorPos(next.length);
@@ -517,7 +534,7 @@ export function Composer() {
 							<Pressable
 								style={[styles.choice, styles.stop]}
 								accessibilityLabel={t("chat.stop")}
-								onPress={() => void abortRun()}
+								onPress={() => void abortRun(sessionId)}
 							>
 								<X size={15} color={theme.colors.foreground} strokeWidth={1.75} />
 							</Pressable>

@@ -19,8 +19,8 @@ import { Layers, ShieldAlert, X } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import {
-	hasVisibleChatSurface,
-	hasVisibleWidgetSurface,
+	isSessionRenderedOnChatSurface,
+	isSessionRenderedOnWidgetSurface,
 	type ExtDialogData,
 } from "@pie/protocol";
 
@@ -31,9 +31,39 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
 import { getOverlayRoot, OVERLAY_Z } from "@/lib/overlay-root";
-import { useConnectionStore } from "@/stores/connection-store";
+import {
+	collectActiveSessionSlices,
+	useConnectionStore,
+	type PermissionCard as PermissionCardData,
+	type SessionWidgetRecord,
+} from "@/stores/connection-store";
 import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
+import { sessionTitle, useSessionListStore } from "@/stores/session-list-store";
+import { useTabsStore } from "@/stores/tabs-store";
+import type { SplitNode } from "@/stores/workspace-layout-actions";
 import { useWorkspaceStore } from "@/stores/workspace-store";
+
+function collectVisibleSplitSessionIds(
+	root: SplitNode,
+	tabs: ReturnType<typeof useTabsStore.getState>["tabs"],
+): Set<string> {
+	const ids = new Set<string>();
+	const walk = (node: SplitNode) => {
+		if (node.kind === "pane") {
+			const activeId = node.pane.focusedTabId ?? node.pane.tabIds[0];
+			const tab = activeId ? tabs.find((entry) => entry.tabId === activeId) : undefined;
+			if (tab?.target.kind === "session") {
+				ids.add(tab.target.sessionId);
+			}
+			return;
+		}
+		for (const child of node.group.children) {
+			walk(child);
+		}
+	};
+	walk(root);
+	return ids;
+}
 
 export function HostSystemOverlay() {
 	const { t } = useTranslation();
@@ -42,6 +72,7 @@ export function HostSystemOverlay() {
 	const toast = useToast();
 
 	const sessionId = useConnectionStore((s) => s.sessionId);
+	const sessionsById = useConnectionStore((s) => s.sessionsById);
 	const permissions = useConnectionStore((s) => s.permissions);
 	const widgets = useConnectionStore((s) => s.widgets);
 	const dialogs = useConnectionStore((s) => s.dialogs);
@@ -51,6 +82,9 @@ export function HostSystemOverlay() {
 
 	const activeLayout = useDesktopLayoutStore((s) => s.getActiveLayout());
 	const activeInteraction = useDesktopLayoutStore((s) => s.getActiveInteraction());
+	const splitLayout = useTabsStore((s) => s.layout);
+	const splitTabs = useTabsStore((s) => s.tabs);
+	const sessionList = useSessionListStore((s) => s.sessions);
 	const trusted = useWorkspaceStore((s) => s.trusted);
 	const pendingTrustReasons = useWorkspaceStore((s) => s.pendingTrustReasons);
 	const trustDismissed = useWorkspaceStore((s) => s.trustDismissed);
@@ -76,23 +110,92 @@ export function HostSystemOverlay() {
 		document.title = extTitle ? `${extTitle} — Pie` : "Pie";
 	}, [extTitle]);
 
-	// Render permission cards in the host dock ONLY on desktop when the active
-	// layout has no visible chat surface (ChatList owns inline rendering otherwise).
-	const showFallbackPermissionDock =
-		!isCompact &&
-		permissions.length > 0 &&
-		!hasVisibleChatSurface(activeLayout, activeInteraction);
-
-	const activeWidgets = useMemo(
-		() => Object.values(widgets).filter((w) => w.sessionId === sessionId),
-		[widgets, sessionId],
+	const visibleSplitSessionIds = useMemo(
+		() => collectVisibleSplitSessionIds(splitLayout.root, splitTabs),
+		[splitLayout.root, splitTabs],
 	);
-	const showFallbackWidgetDock =
-		!isCompact &&
-		activeWidgets.length > 0 &&
-		!hasVisibleWidgetSurface(activeLayout, activeInteraction);
 
-	const activeDialog = dialogs[0] ?? null;
+	// Collect per-session fallback permissions, widgets, and blocking dialogs
+	// across ALL attached sessions so a hidden/background session never stalls,
+	// while never duplicating inline cards already visible on a chat surface.
+	const { fallbackPermissions, fallbackWidgets, allDialogs, activeSessionCount } = useMemo(() => {
+		const slices = collectActiveSessionSlices(useConnectionStore.getState());
+		const nextPermissions: PermissionCardData[] = [];
+		const nextWidgets: SessionWidgetRecord[] = [];
+		const nextDialogs: ExtDialogData[] = [];
+		const seenPerms = new Set<string>();
+		const seenWidgets = new Set<string>();
+		const seenDialogs = new Set<string>();
+
+		for (const slice of slices) {
+			const sid = slice.sessionId;
+			const chatVisible = isSessionRenderedOnChatSurface(
+				activeLayout,
+				activeInteraction,
+				sid,
+				sessionId,
+				visibleSplitSessionIds,
+			);
+			if (!chatVisible) {
+				for (const card of slice.permissions) {
+					if (seenPerms.has(card.requestId)) continue;
+					seenPerms.add(card.requestId);
+					nextPermissions.push(card);
+				}
+			}
+
+			const widgetVisible = isSessionRenderedOnWidgetSurface(
+				activeLayout,
+				activeInteraction,
+				sid,
+				sessionId,
+				visibleSplitSessionIds,
+			);
+			if (!widgetVisible) {
+				for (const w of Object.values(slice.widgets)) {
+					if (w.sessionId !== sid) continue;
+					const wid = `${w.sessionId}:${w.key}`;
+					if (seenWidgets.has(wid)) continue;
+					seenWidgets.add(wid);
+					nextWidgets.push(w);
+				}
+			}
+
+			for (const dlg of slice.dialogs) {
+				if (seenDialogs.has(dlg.requestId)) continue;
+				seenDialogs.add(dlg.requestId);
+				nextDialogs.push(dlg);
+			}
+		}
+
+		return {
+			fallbackPermissions: nextPermissions,
+			fallbackWidgets: nextWidgets,
+			allDialogs: nextDialogs,
+			activeSessionCount: slices.length,
+		};
+	}, [
+		sessionId,
+		sessionsById,
+		permissions,
+		widgets,
+		dialogs,
+		activeLayout,
+		activeInteraction,
+		visibleSplitSessionIds,
+	]);
+
+	// Render permission cards in the host dock ONLY on desktop when at least one
+	// attached session with pending approvals has no visible inline chat surface.
+	const showFallbackPermissionDock = !isCompact && fallbackPermissions.length > 0;
+	const showFallbackWidgetDock = !isCompact && fallbackWidgets.length > 0;
+
+	const activeDialog = allDialogs[0] ?? null;
+	const activeDialogSessionLabel = useMemo(() => {
+		if (!activeDialog || activeSessionCount <= 1) return null;
+		const meta = sessionList.find((s) => s.sessionId === activeDialog.sessionId);
+		return meta ? sessionTitle(meta) || activeDialog.sessionId.slice(0, 8) : activeDialog.sessionId.slice(0, 8);
+	}, [activeDialog, activeSessionCount, sessionList]);
 	const showTrustBanner =
 		!trusted && pendingTrustReasons.length > 0 && !trustDismissed && !activeDialog;
 
@@ -159,7 +262,7 @@ export function HostSystemOverlay() {
 							style={styles.dockScroll}
 							contentContainerStyle={styles.dockContent}
 						>
-							{activeWidgets.map((w) => (
+							{fallbackWidgets.map((w) => (
 								<WidgetView key={`${w.sessionId}:${w.key}`} widget={w} />
 							))}
 						</ScrollView>
@@ -183,7 +286,7 @@ export function HostSystemOverlay() {
 							contentContainerStyle={styles.dockContent}
 						>
 							<PermissionBatchBar />
-							{permissions.map((card) => (
+							{fallbackPermissions.map((card) => (
 								<PermissionCard key={card.requestId} card={card} />
 							))}
 						</ScrollView>
@@ -195,7 +298,8 @@ export function HostSystemOverlay() {
 				<ExtDialogModal
 					key={activeDialog.requestId}
 					dialog={activeDialog}
-					totalQueued={dialogs.length}
+					sessionLabel={activeDialogSessionLabel}
+					totalQueued={allDialogs.length}
 					onRespond={(answer) => void respondDialog(activeDialog.requestId, answer)}
 				/>
 			) : null}
@@ -211,10 +315,12 @@ export function HostSystemOverlay() {
 
 function ExtDialogModal({
 	dialog,
+	sessionLabel,
 	totalQueued,
 	onRespond,
 }: {
 	dialog: ExtDialogData;
+	sessionLabel?: string | null;
 	totalQueued: number;
 	onRespond: (answer: { value?: string; confirmed?: boolean; cancelled?: boolean }) => void;
 }) {
@@ -270,6 +376,13 @@ function ExtDialogModal({
 					<Text style={styles.modalTitle} numberOfLines={2}>
 						{title}
 					</Text>
+					{sessionLabel ? (
+						<View style={styles.queueChip} testID="ext-dialog-session-badge">
+							<Text style={styles.queueChipText} numberOfLines={1}>
+								{sessionLabel}
+							</Text>
+						</View>
+					) : null}
 					{totalQueued > 1 ? (
 						<View style={styles.queueChip}>
 							<Text style={styles.queueChipText}>

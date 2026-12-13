@@ -26,12 +26,13 @@ vi.mock("react-native-reanimated", async () => {
 	};
 });
 
-vi.mock("@/constants/layout", () => ({
-	useIsCompactFormFactor: () => false,
-	HEADER_INNER_HEIGHT: 44,
-	HEADER_INNER_HEIGHT_MOBILE: 48,
-	HEADER_TOP_PADDING_MOBILE: 0,
-}));
+vi.mock("@/constants/layout", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/constants/layout")>();
+	return {
+		...actual,
+		useIsCompactFormFactor: () => false,
+	};
+});
 
 function resetStores(request = vi.fn().mockResolvedValue({})) {
 	localStorage.clear();
@@ -47,9 +48,11 @@ function resetStores(request = vi.fn().mockResolvedValue({})) {
 	useConnectionStore.setState({
 		conn: { request } as never,
 		sessionId: "s1",
+		sessionsById: {},
 		permissions: [],
 		permissionSelection: [],
 		dialogs: [],
+		widgets: {},
 		extStatuses: {},
 		extTitle: null,
 		lastNotify: null,
@@ -321,5 +324,100 @@ describe("HostSystemOverlay", () => {
 			</ToastProvider>,
 		);
 		expect(screen.queryByTestId("host-widget-dock")).toBeNull();
+	});
+
+	it("surfaces fallback permissions and blocking dialogs for hidden attached sessions without duplicating visible slots", async () => {
+		const request = resetStores();
+		const dual: DesktopLayoutDocument = {
+			version: 1,
+			id: "dual-overlay",
+			name: "Dual Overlay",
+			root: {
+				type: "row",
+				id: "root",
+				children: [
+					{ type: "block", id: "slot_left", size: { weight: 1 }, content: { builtin: "session" } },
+					{
+						type: "block",
+						id: "slot_right",
+						size: { weight: 1 },
+						hidden: true,
+						content: { builtin: "session", sessionId: "s2" },
+					},
+				],
+			},
+		};
+		act(() => {
+			useDesktopLayoutStore.getState().registerLayouts([dual]);
+			useDesktopLayoutStore.getState().runCommand("layout.switch", { name: "dual-overlay" });
+		});
+
+		await act(async () => {
+			await useConnectionStore.getState().acquireSession("s1");
+			await useConnectionStore.getState().acquireSession("s2");
+		});
+
+		// Permission on visible s1 must NOT appear in fallback dock.
+		act(() => {
+			applyStoreEvent({
+				ev: "session.permission.request",
+				seq: 1,
+				data: {
+					sessionId: "s1",
+					requestId: "p-visible",
+					toolName: "read",
+					argsPreview: {},
+					reason: "Read",
+					timeoutMs: 10_000,
+				},
+			} as never);
+		});
+
+		renderOverlay();
+		expect(screen.queryByTestId("host-permission-dock")).toBeNull();
+
+		// Permission + dialog on hidden slot s2 MUST surface in HostSystemOverlay!
+		act(() => {
+			applyStoreEvent({
+				ev: "session.permission.request",
+				seq: 2,
+				data: {
+					sessionId: "s2",
+					requestId: "p-hidden",
+					toolName: "bash",
+					argsPreview: { cmd: "pwd" },
+					reason: "Run bash",
+					timeoutMs: 10_000,
+				},
+			} as never);
+			applyStoreEvent({
+				ev: "session.ext.dialog",
+				seq: 3,
+				data: {
+					sessionId: "s2",
+					requestId: "dlg-hidden",
+					kind: "confirm",
+					confirm: { title: "Background confirm", message: "From s2" },
+				},
+			} as never);
+		});
+
+		expect(screen.getByTestId("host-permission-dock")).toBeTruthy();
+		expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+		expect(screen.getByTestId("ext-dialog-modal")).toBeTruthy();
+		expect(screen.getByTestId("ext-dialog-session-badge")).toBeTruthy();
+
+		// Unhiding slot_right hides the fallback dock because s2 now renders inline.
+		act(() => {
+			useDesktopLayoutStore.getState().runCommand("layout.toggle", { id: "slot_right", hidden: false });
+		});
+		expect(screen.queryByTestId("host-permission-dock")).toBeNull();
+
+		// Dialog still answers cleanly to daemon.
+		fireEvent.click(screen.getByTestId("ext-dialog-confirm-btn"));
+		expect(request).toHaveBeenCalledWith("ext.dialog.respond", {
+			requestId: "dlg-hidden",
+			confirmed: true,
+		});
 	});
 });

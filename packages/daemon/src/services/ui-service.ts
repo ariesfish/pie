@@ -602,7 +602,10 @@ export class UiService {
 	): Promise<ResolvedLayoutEntry & { relativePath?: string }> {
 		const id = opts.id.trim();
 		const scope: "global" | "project" = opts.scope === "project" ? "project" : "global";
-		const template: UiLayoutTemplateKind = opts.template === "studio" ? "studio" : "split-mod";
+		const template: UiLayoutTemplateKind =
+			opts.template === "studio" || opts.template === "dual-session"
+				? opts.template
+				: "split-mod";
 		if (!isSafeId(id)) {
 			throw new UiServiceError("invalid_args", `Invalid layout id "${opts.id}"`);
 		}

@@ -568,7 +568,15 @@ function BlockContentView({
 			);
 		}
 		const Component = registration.component;
-		return <Component nodeId={nodeId} props={content.props} />;
+		const declaredSessionId =
+			content.builtin === "session" ? content.sessionId : undefined;
+		return (
+			<Component
+				nodeId={nodeId}
+				sessionId={declaredSessionId}
+				props={content.props}
+			/>
+		);
 	}
 
 	return (

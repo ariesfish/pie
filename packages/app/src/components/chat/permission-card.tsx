@@ -9,14 +9,21 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { Check, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react-native";
 
 import { StatusBadge } from "@/components/ui/status-badge";
-import type { PermissionCard as PermissionCardData } from "@/stores/connection-store";
-import { useConnectionStore } from "@/stores/connection-store";
+import {
+	getSessionRuntime,
+	useConnectionStore,
+	type PermissionCard as PermissionCardData,
+} from "@/stores/connection-store";
 
 export function PermissionCard({ card }: { card: PermissionCardData }) {
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
-	const permissive = useConnectionStore((s) => s.permissions.length > 1);
-	const selected = useConnectionStore((s) => s.permissionSelection.includes(card.requestId));
+	const permissive = useConnectionStore(
+		(s) => getSessionRuntime(s, card.sessionId).permissions.length > 1,
+	);
+	const selected = useConnectionStore((s) =>
+		getSessionRuntime(s, card.sessionId).permissionSelection.includes(card.requestId),
+	);
 	const respondPermission = useConnectionStore((s) => s.respondPermission);
 	const togglePermissionSelection = useConnectionStore((s) => s.togglePermissionSelection);
 
@@ -26,7 +33,9 @@ export function PermissionCard({ card }: { card: PermissionCardData }) {
 		<Pressable
 			style={[styles.card, selected && styles.selectedCard]}
 			testID="permission-card"
-			onLongPress={permissive ? () => togglePermissionSelection(card.requestId) : undefined}
+			onLongPress={
+				permissive ? () => togglePermissionSelection(card.requestId, card.sessionId) : undefined
+			}
 		>
 			<View style={styles.header}>
 				<ShieldAlert size={15} color={theme.colors.statusWarning} strokeWidth={1.75} />
@@ -54,7 +63,7 @@ export function PermissionCard({ card }: { card: PermissionCardData }) {
 				<Pressable
 					style={styles.selectRow}
 					accessibilityLabel={t("permission.selectForBatch")}
-					onPress={() => togglePermissionSelection(card.requestId)}
+					onPress={() => togglePermissionSelection(card.requestId, card.sessionId)}
 					testID={`permission-select-${card.requestId}`}
 				>
 					<View style={[styles.checkbox, selected && styles.checkboxOn]}>

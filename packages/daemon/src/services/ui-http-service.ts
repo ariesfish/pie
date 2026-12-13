@@ -308,7 +308,7 @@ export const PIE_MOD_SDK_SOURCE = `(() => {
     writeFile: (path, content, expectedRevision) => request("fs.write", { path, content, expectedRevision }),
     getMediaUrl: (path) => request("media.ticket", { path }).then((r) => r.url),
     getMediaTicket: (path) => request("media.ticket", { path }),
-    invokeAction: (action, args) => request("action.invoke", { action, args: args || {} }),
+    invokeAction: (action, args, sessionId) => request("action.invoke", { action, args: args || {}, ...(sessionId ? { sessionId } : {}) }),
     reportError: (message, detail) => emitDiagnostic("runtime_error", message, { detail, fatal: false }),
   });
 

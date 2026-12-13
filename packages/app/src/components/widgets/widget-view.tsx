@@ -17,7 +17,7 @@ import {
 	decomposeWidgetLines,
 	type WidgetSurface,
 } from "@/components/widgets/widget-model";
-import { useConnectionStore } from "@/stores/connection-store";
+import { getSessionRuntime, useConnectionStore } from "@/stores/connection-store";
 
 export type { WidgetSurface } from "@/components/widgets/widget-model";
 
@@ -133,12 +133,13 @@ export function WidgetView({
 	);
 }
 
-/** Built-in desktop layout block `"widgets"` showing all live widgets for the active session. */
-export function WidgetsPanel() {
+/** Built-in desktop layout block `"widgets"` showing live widgets for a session (defaults to focused). */
+export function WidgetsPanel({ sessionId: sessionIdProp }: { sessionId?: string | null } = {}) {
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
-	const sessionId = useConnectionStore((s) => s.sessionId);
-	const widgets = useConnectionStore((s) => s.widgets);
+	const focusedSessionId = useConnectionStore((s) => s.sessionId);
+	const sessionId = sessionIdProp ?? focusedSessionId;
+	const widgets = useConnectionStore((s) => getSessionRuntime(s, sessionId).widgets);
 
 	const activeWidgets = useMemo(
 		() => Object.values(widgets).filter((w) => w.sessionId === sessionId),

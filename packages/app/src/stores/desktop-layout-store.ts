@@ -38,7 +38,8 @@ export type LayoutCommandName =
 	| "layout.resize"
 	| "layout.select"
 	| "layout.switch"
-	| "layout.reset";
+	| "layout.reset"
+	| "layout.bindSession";
 
 export interface LayoutCommandArgsMap {
 	/** Toggle visibility, or set explicit `hidden` boolean on any node or floating item. */
@@ -47,6 +48,8 @@ export interface LayoutCommandArgsMap {
 	"layout.select": { stack: string; child: string };
 	"layout.switch": { name?: string };
 	"layout.reset": { name?: string };
+	/** Bind or unbind (`null`) an interactive session slot on a `builtin: "session"` block. */
+	"layout.bindSession": { id: string; sessionId: string | null };
 }
 
 export type LayoutCommandResult = { ok: true } | { ok: false; code: string };
@@ -554,6 +557,34 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 				}));
 				return { ok: true };
 			}
+
+			case "layout.bindSession": {
+				const { id, sessionId } = args as LayoutCommandArgsMap["layout.bindSession"];
+				const target = findLayoutTarget(layout.root, id);
+				if (!target) {
+					return { ok: false, code: "unknown_node" };
+				}
+				const content =
+					target.kind === "float"
+						? target.float.content
+						: target.node.type === "block"
+							? target.node.content
+							: null;
+				if (!content || !("builtin" in content) || content.builtin !== "session") {
+					return { ok: false, code: "invalid_target" };
+				}
+				const nextSlots = { ...(interaction.sessionSlots ?? {}) };
+				if (typeof sessionId === "string" && sessionId.trim().length > 0) {
+					nextSlots[id] = sessionId.trim();
+				} else {
+					delete nextSlots[id];
+				}
+				commitInteraction(layout.id, {
+					...interaction,
+					sessionSlots: nextSlots,
+				});
+				return { ok: true };
+			}
 		}
 	},
 
@@ -577,6 +608,11 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 				return rest[0] && Number.isFinite(px)
 					? runCommand("layout.resize", { id: rest[0], px })
 					: { ok: false, code: "invalid_px" };
+			}
+			case "layout.bindSession": {
+				if (!rest[0]) return { ok: false, code: "missing_arg" };
+				const nextSid = rest[1] && rest[1].trim().length > 0 ? rest[1].trim() : null;
+				return runCommand("layout.bindSession", { id: rest[0], sessionId: nextSid });
 			}
 			default:
 				return { ok: false, code: "unknown_command" };

@@ -10,6 +10,8 @@ import { getBuiltinBlockManifest, type BuiltinBlockManifest } from "./block-mani
 
 export interface BuiltinBlockProps {
 	nodeId: string;
+	/** Optional declared sessionId from `{ builtin: "session", sessionId }` (ADR-0009). */
+	sessionId?: string;
 	props?: Record<string, unknown>;
 }
 

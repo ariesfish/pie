@@ -26,6 +26,7 @@ import {
 	type UiDiagnosticError,
 	type UiLayoutSummary,
 	type UiModSummary,
+	type UiRuntimeDiagnostic,
 } from "@pie/protocol";
 
 export interface UiDaemonClient {
@@ -159,6 +160,7 @@ interface DesktopLayoutState {
 	layoutSummaries: UiLayoutSummary[];
 	mods: UiModSummary[];
 	diagnostics: UiDiagnosticError[];
+	runtimeDiagnostics: UiRuntimeDiagnostic[];
 	sharedValues: Record<string, unknown>;
 	/** Incremented whenever daemon pushes mod changes so ModFrames hot-reload. */
 	modRevision: number;
@@ -180,6 +182,8 @@ interface DesktopLayoutState {
 		opts?: { preserveActive?: boolean; bumpModRevision?: boolean },
 	) => Promise<void>;
 	handleUiChanged: (client: UiDaemonClient, event: UiChangedData) => Promise<void>;
+	refreshDiagnostics: (client: UiDaemonClient) => Promise<void>;
+	clearRuntimeDiagnostics: (client: UiDaemonClient, modId?: string) => Promise<void>;
 	switchAndBindLayout: (client: UiDaemonClient | null, layoutId: string) => Promise<LayoutCommandResult>;
 	setSharedValue: (client: UiDaemonClient | null, key: string, value: unknown) => Promise<void>;
 	setDraggingSplit: (active: boolean) => void;
@@ -203,6 +207,7 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 	layoutSummaries: [{ id: "coding", name: "Coding", tier: "shipped", readonly: true }],
 	mods: [],
 	diagnostics: [],
+	runtimeDiagnostics: [],
 	sharedValues: {},
 	modRevision: 0,
 	isDraggingSplit: false,
@@ -264,10 +269,13 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 	},
 
 	async syncFromDaemon(client, workspaceId, opts) {
-		const [layoutsRes, modsRes, sharedRes] = await Promise.all([
+		const [layoutsRes, modsRes, sharedRes, diagRes] = await Promise.all([
 			client.request("ui.layouts.list", { workspaceId }),
 			client.request("ui.mods.list", { workspaceId }),
 			client.request("ui.shared.get", { workspaceId }),
+			client
+				.request("ui.diagnostics.list", { workspaceId })
+				.catch(() => ({ staticErrors: [], runtimeErrors: [] as UiRuntimeDiagnostic[] })),
 		]);
 
 		const nextLayouts: Record<string, DesktopLayoutDocument> = {
@@ -315,6 +323,7 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 			layoutSummaries: layoutsRes.layouts,
 			mods: modsRes.mods,
 			diagnostics,
+			runtimeDiagnostics: Array.isArray(diagRes?.runtimeErrors) ? diagRes.runtimeErrors : [],
 			sharedValues: sharedRes.values,
 			activeLayoutId,
 			workspaceDefaultLayoutId: layoutsRes.defaultLayoutId,
@@ -327,10 +336,42 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 		const ws = get().workspaceKey;
 		if (!ws) return;
 		if (event.workspaceId && event.workspaceId !== ws) return;
+		if (event.kinds.length === 1 && event.kinds[0] === "diagnostics") {
+			await get().refreshDiagnostics(client);
+			return;
+		}
 		await get().syncFromDaemon(client, ws, {
 			preserveActive: !event.kinds.includes("binding"),
 			bumpModRevision: event.kinds.includes("mods"),
 		});
+	},
+
+	async refreshDiagnostics(client) {
+		const ws = get().workspaceKey;
+		if (!ws) return;
+		try {
+			const res = await client.request("ui.diagnostics.list", { workspaceId: ws });
+			set({
+				diagnostics: Array.isArray(res.staticErrors) ? res.staticErrors : get().diagnostics,
+				runtimeDiagnostics: Array.isArray(res.runtimeErrors) ? res.runtimeErrors : [],
+			});
+		} catch {
+			// Best-effort diagnostics sync.
+		}
+	},
+
+	async clearRuntimeDiagnostics(client, modId) {
+		const ws = get().workspaceKey;
+		if (!ws) return;
+		await client.request("ui.diagnostics.clear", {
+			workspaceId: ws,
+			...(modId ? { modId } : {}),
+		});
+		set((prev) => ({
+			runtimeDiagnostics: modId
+				? prev.runtimeDiagnostics.filter((d) => d.modId !== modId)
+				: [],
+		}));
 	},
 
 	async switchAndBindLayout(client, layoutId) {
@@ -571,6 +612,7 @@ export const useDesktopLayoutStore = create<DesktopLayoutState>((set, get) => ({
 			layoutSummaries: [{ id: "coding", name: "Coding", tier: "shipped", readonly: true }],
 			mods: [],
 			diagnostics: [],
+			runtimeDiagnostics: [],
 			sharedValues: {},
 			modRevision: 0,
 			isDraggingSplit: false,

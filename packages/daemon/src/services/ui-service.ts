@@ -34,15 +34,29 @@ import {
 	type UiChangedKind,
 	type UiDiagnosticError,
 	type UiLayoutSummary,
+	type UiLayoutTemplateKind,
 	type UiModManifest,
 	type UiModPermission,
 	type UiModSummary,
+	type UiModTemplateKind,
 	type UiResourceTier,
+	type UiRuntimeDiagnostic,
+	type UiRuntimeDiagnosticKind,
 } from "@pie/protocol";
+import { buildLayoutTemplateDocument, buildModScaffoldFiles } from "./ui-scaffolds.js";
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const FORBIDDEN_IDS = new Set(["__proto__", "prototype", "constructor"]);
 const VALID_PERMISSIONS = new Set<string>(UI_MOD_PERMISSIONS);
+const VALID_RUNTIME_DIAGNOSTIC_KINDS = new Set<UiRuntimeDiagnosticKind>([
+	"runtime_error",
+	"unhandled_rejection",
+	"csp_violation",
+	"bridge_error",
+	"console_error",
+	"load_error",
+]);
+const MAX_RUNTIME_DIAGNOSTICS = 50;
 const WATCH_DEBOUNCE_MS = 150;
 
 export class UiServiceError extends Error {
@@ -190,7 +204,9 @@ export class UiService {
 	private readonly shippedExtensions = new Map<string, string>();
 	private readonly lastGoodLayouts = new Map<string, ResolvedLayoutEntry>();
 	private readonly lastGoodMods = new Map<string, UiModSummary>();
+	private readonly runtimeDiagnostics = new Map<string, UiRuntimeDiagnostic[]>();
 	private readonly watchGroups = new Map<string, WatchGroup>();
+	private diagnosticSeq = 0;
 	private broadcaster: ((ev: UiChangedData) => void) | null = null;
 
 	constructor(private readonly opts: UiServiceOptions) {
@@ -569,8 +585,139 @@ export class UiService {
 			clonedFrom: sourceId,
 		};
 		atomicWriteText(targetPath, `${JSON.stringify(clonedDoc, null, 2)}\n`);
+		this.ensureWatch(workspaceDir);
 		this.emitChanged(workspaceDir, ["layouts"]);
 		return this.getLayout(workspaceDir, asId);
+	}
+
+	async createLayout(
+		workspaceDir: string | undefined,
+		opts: {
+			id: string;
+			name?: string;
+			scope?: "global" | "project";
+			template?: UiLayoutTemplateKind;
+			modId?: string;
+		},
+	): Promise<ResolvedLayoutEntry & { relativePath?: string }> {
+		const id = opts.id.trim();
+		const scope: "global" | "project" = opts.scope === "project" ? "project" : "global";
+		const template: UiLayoutTemplateKind = opts.template === "studio" ? "studio" : "split-mod";
+		if (!isSafeId(id)) {
+			throw new UiServiceError("invalid_args", `Invalid layout id "${opts.id}"`);
+		}
+		if (id === "coding" || this.shippedLayouts.has(id)) {
+			throw new UiServiceError("forbidden", `Cannot overwrite shipped layout "${id}"`);
+		}
+		if (scope === "project" && !workspaceDir) {
+			throw new UiServiceError("invalid_args", "workspaceId is required for project scope layout");
+		}
+		let modId: string | undefined;
+		if (opts.modId?.trim()) {
+			const cleanModId = opts.modId.trim();
+			if (!isSafeId(cleanModId)) {
+				throw new UiServiceError("invalid_args", `Invalid modId "${opts.modId}"`);
+			}
+			const foundMod = await this.getMod(workspaceDir, cleanModId);
+			if (!foundMod) {
+				throw new UiServiceError("not_found", `Mod "${cleanModId}" not found`);
+			}
+			modId = cleanModId;
+		}
+		const targetBase =
+			scope === "project" ? this.projectPieDir(workspaceDir!) : this.globalPieDir();
+		const targetPath = join(targetBase, "layouts", `${id}.json`);
+		if (existsSync(targetPath)) {
+			throw new UiServiceError("conflict", `Layout "${id}" already exists in ${scope} scope`);
+		}
+
+		const doc = buildLayoutTemplateDocument({
+			id,
+			name: opts.name?.trim() || id,
+			template,
+			modId,
+		});
+		const check = validateDesktopLayout(doc);
+		if (!check.ok) {
+			throw new UiServiceError("invalid_layout", check.errors.join("; "));
+		}
+		atomicWriteText(targetPath, `${JSON.stringify(doc, null, 2)}\n`);
+		this.ensureWatch(workspaceDir);
+		this.emitChanged(workspaceDir, ["layouts"]);
+		const resolved = await this.getLayout(workspaceDir, id);
+		return {
+			...resolved,
+			...(scope === "project" ? { relativePath: `.pi/pie/layouts/${id}.json` } : {}),
+		};
+	}
+
+	async scaffoldMod(
+		workspaceDir: string | undefined,
+		opts: {
+			id: string;
+			name?: string;
+			scope?: "global" | "project";
+			template?: UiModTemplateKind;
+			permissions?: UiModPermission[];
+		},
+	): Promise<{
+		mod: UiModSummary;
+		files: string[];
+		entryPath: string;
+		relativeEntryPath?: string;
+	}> {
+		const id = opts.id.trim();
+		const scope: "global" | "project" = opts.scope === "project" ? "project" : "global";
+		const template: UiModTemplateKind = opts.template === "canvas" ? "canvas" : "starter";
+		if (!isSafeId(id)) {
+			throw new UiServiceError("invalid_args", `Invalid mod id "${opts.id}"`);
+		}
+		if (this.shippedMods.has(id)) {
+			throw new UiServiceError("forbidden", `Cannot overwrite shipped Mod "${id}"`);
+		}
+		if (scope === "project" && !workspaceDir) {
+			throw new UiServiceError("invalid_args", "workspaceId is required for project scope Mod");
+		}
+		const permissions: UiModPermission[] = [];
+		for (const p of opts.permissions ?? []) {
+			if (!VALID_PERMISSIONS.has(p)) {
+				throw new UiServiceError("invalid_args", `Unknown Mod permission "${String(p)}"`);
+			}
+			if (!permissions.includes(p)) permissions.push(p);
+		}
+
+		const targetBase =
+			scope === "project" ? this.projectPieDir(workspaceDir!) : this.globalPieDir();
+		const modDir = join(targetBase, "mods", id);
+		if (existsSync(join(modDir, "mod.json"))) {
+			throw new UiServiceError("conflict", `Mod "${id}" already exists in ${scope} scope`);
+		}
+
+		const scaffold = buildModScaffoldFiles({
+			id,
+			name: opts.name?.trim() || id,
+			template,
+			permissions,
+		});
+		const manifestPath = join(modDir, "mod.json");
+		const htmlPath = join(modDir, "index.html");
+		const jsPath = join(modDir, "app.js");
+		atomicWriteText(manifestPath, `${JSON.stringify(scaffold.manifest, null, 2)}\n`);
+		atomicWriteText(htmlPath, scaffold.html);
+		atomicWriteText(jsPath, scaffold.js);
+		this.ensureWatch(workspaceDir);
+		this.emitChanged(workspaceDir, ["mods"]);
+
+		const mod = await this.getMod(workspaceDir, id);
+		if (!mod) {
+			throw new UiServiceError("not_found", `Scaffolded Mod "${id}" could not be resolved`);
+		}
+		return {
+			mod,
+			files: [manifestPath, htmlPath, jsPath],
+			entryPath: jsPath,
+			...(scope === "project" ? { relativeEntryPath: `.pi/pie/mods/${id}/app.js` } : {}),
+		};
 	}
 
 	// -------------------------------------------------------------------------
@@ -875,6 +1022,171 @@ export class UiService {
 	}
 
 	// -------------------------------------------------------------------------
+	// Mod runtime diagnostics feed & disk mirror (feature-mod-authoring-studio/T-001)
+	// -------------------------------------------------------------------------
+
+	private runtimeDiagnosticsPath(): string {
+		return join(this.globalPieDir(), "runtime-diagnostics.json");
+	}
+
+	private persistRuntimeDiagnosticsSnapshot(): void {
+		const workspaces: Record<string, UiRuntimeDiagnostic[]> = {};
+		for (const [bucket, items] of this.runtimeDiagnostics) {
+			if (items.length > 0) workspaces[bucket] = items;
+		}
+		const payload = {
+			updatedAt: new Date().toISOString(),
+			workspaces,
+		};
+		try {
+			atomicWriteText(this.runtimeDiagnosticsPath(), `${JSON.stringify(payload, null, 2)}\n`);
+		} catch {
+			// Best-effort diagnostic snapshot write.
+		}
+	}
+
+	private async syncModRuntimeLog(
+		workspaceDir: string | undefined,
+		modId: string,
+		bucket: string,
+	): Promise<void> {
+		const mod = await this.getMod(workspaceDir, modId);
+		if (!mod || mod.readonly || !mod.sourceDir) return;
+		const logPath = join(mod.sourceDir, "mod.runtime.log");
+		const entries = (this.runtimeDiagnostics.get(bucket) ?? []).filter((d) => d.modId === modId);
+		if (entries.length === 0) {
+			removeIfExists(logPath);
+			return;
+		}
+		const lines = entries.map((d) => {
+			const header = `[${d.timestamp}] [${d.kind}${d.fatal ? ":fatal" : ""}] ${d.message}`;
+			const extra = [d.source ? `  at ${d.source}` : "", d.detail ? `  detail: ${d.detail}` : ""]
+				.filter(Boolean)
+				.join("\n");
+			return extra ? `${header}\n${extra}` : header;
+		});
+		try {
+			atomicWriteText(logPath, `${lines.join("\n")}\n`);
+		} catch {
+			// Best-effort mirror into writable Mod directory.
+		}
+	}
+
+	async reportRuntimeDiagnostic(
+		workspaceDir: string | undefined,
+		input: {
+			modId: string;
+			nodeId?: string;
+			layoutId?: string;
+			kind: UiRuntimeDiagnosticKind;
+			message: string;
+			detail?: string;
+			source?: string;
+			fatal?: boolean;
+		},
+	): Promise<UiRuntimeDiagnostic> {
+		const modId = input.modId.trim();
+		if (!modId || !isSafeId(modId)) {
+			throw new UiServiceError("invalid_args", `Invalid modId "${input.modId}"`);
+		}
+		if (!VALID_RUNTIME_DIAGNOSTIC_KINDS.has(input.kind)) {
+			throw new UiServiceError("invalid_args", `Invalid diagnostic kind "${String(input.kind)}"`);
+		}
+		const message = input.message.trim().slice(0, 500);
+		if (!message) {
+			throw new UiServiceError("invalid_args", "Diagnostic message must not be empty");
+		}
+		const bucket = workspaceDir ? resolve(workspaceDir) : "__global__";
+		const diagnostic: UiRuntimeDiagnostic = {
+			id: `diag-${Date.now().toString(36)}-${++this.diagnosticSeq}`,
+			modId,
+			...(input.nodeId?.trim() ? { nodeId: input.nodeId.trim().slice(0, 80) } : {}),
+			...(input.layoutId?.trim() ? { layoutId: input.layoutId.trim().slice(0, 80) } : {}),
+			kind: input.kind,
+			message,
+			...(input.detail?.trim() ? { detail: input.detail.trim().slice(0, 1500) } : {}),
+			...(input.source?.trim() ? { source: input.source.trim().slice(0, 240) } : {}),
+			fatal: Boolean(input.fatal),
+			timestamp: new Date().toISOString(),
+		};
+
+		const list = this.runtimeDiagnostics.get(bucket) ?? [];
+		list.push(diagnostic);
+		if (list.length > MAX_RUNTIME_DIAGNOSTICS) {
+			list.splice(0, list.length - MAX_RUNTIME_DIAGNOSTICS);
+		}
+		this.runtimeDiagnostics.set(bucket, list);
+		this.persistRuntimeDiagnosticsSnapshot();
+		await this.syncModRuntimeLog(workspaceDir, modId, bucket);
+		this.emitChanged(workspaceDir, ["diagnostics"]);
+		return diagnostic;
+	}
+
+	async listDiagnostics(
+		workspaceDir?: string,
+		opts?: { modId?: string; limit?: number },
+	): Promise<{
+		staticErrors: UiDiagnosticError[];
+		runtimeErrors: UiRuntimeDiagnostic[];
+	}> {
+		const [layoutsRes, modsRes] = await Promise.all([
+			this.listLayouts(workspaceDir),
+			this.listMods(workspaceDir),
+		]);
+		const staticErrors = [...layoutsRes.errors, ...modsRes.errors];
+		const bucket = workspaceDir ? resolve(workspaceDir) : "__global__";
+		let runtimeErrors = [...(this.runtimeDiagnostics.get(bucket) ?? [])];
+		if (opts?.modId) {
+			runtimeErrors = runtimeErrors.filter((d) => d.modId === opts.modId);
+		}
+		// Return newest first for convenient UI & agent inspection.
+		runtimeErrors.reverse();
+		if (opts?.limit && Number.isFinite(opts.limit) && opts.limit > 0) {
+			runtimeErrors = runtimeErrors.slice(0, Math.floor(opts.limit));
+		}
+		return { staticErrors, runtimeErrors };
+	}
+
+	async clearRuntimeDiagnostics(
+		workspaceDir?: string,
+		modId?: string,
+	): Promise<{ cleared: number }> {
+		const bucket = workspaceDir ? resolve(workspaceDir) : "__global__";
+		const existing = this.runtimeDiagnostics.get(bucket) ?? [];
+		if (existing.length === 0) return { cleared: 0 };
+
+		const touchedMods = new Set<string>();
+		let remaining: UiRuntimeDiagnostic[];
+		if (modId) {
+			remaining = existing.filter((d) => {
+				if (d.modId === modId) {
+					touchedMods.add(d.modId);
+					return false;
+				}
+				return true;
+			});
+		} else {
+			for (const d of existing) touchedMods.add(d.modId);
+			remaining = [];
+		}
+
+		const cleared = existing.length - remaining.length;
+		if (cleared === 0) return { cleared: 0 };
+
+		if (remaining.length === 0) {
+			this.runtimeDiagnostics.delete(bucket);
+		} else {
+			this.runtimeDiagnostics.set(bucket, remaining);
+		}
+		this.persistRuntimeDiagnosticsSnapshot();
+		for (const id of touchedMods) {
+			await this.syncModRuntimeLog(workspaceDir, id, bucket);
+		}
+		this.emitChanged(workspaceDir, ["diagnostics"]);
+		return { cleared };
+	}
+
+	// -------------------------------------------------------------------------
 	// File watching & debounced hot-reload push
 	// -------------------------------------------------------------------------
 
@@ -921,7 +1233,14 @@ export class UiService {
 			const watcher = this.watchDir(item.dir, (filename) => {
 				if (filename) {
 					const base = basename(filename);
-					if (base.endsWith(".error") || base.includes(".tmp-")) return;
+					if (
+						base.endsWith(".error") ||
+						base.endsWith(".runtime.log") ||
+						base === "runtime-diagnostics.json" ||
+						base.includes(".tmp-")
+					) {
+						return;
+					}
 				}
 				scheduleKind(item.defaultKind);
 			});
@@ -1025,6 +1344,17 @@ export class UiService {
 		if (kinds.includes("mods")) {
 			const res = await this.listMods(workspaceDir);
 			errors.push(...res.errors);
+			const bucket = workspaceDir ? resolve(workspaceDir) : "__global__";
+			const existing = this.runtimeDiagnostics.get(bucket);
+			if (existing && existing.length > 0) {
+				const modIds = [...new Set(existing.map((d) => d.modId))];
+				this.runtimeDiagnostics.delete(bucket);
+				this.persistRuntimeDiagnosticsSnapshot();
+				for (const id of modIds) {
+					await this.syncModRuntimeLog(workspaceDir, id, bucket);
+				}
+				if (!kinds.includes("diagnostics")) kinds.push("diagnostics");
+			}
 		}
 		this.broadcaster?.({
 			workspaceId: workspaceDir,

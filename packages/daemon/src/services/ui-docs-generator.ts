@@ -76,7 +76,7 @@ or create a new file under \`layouts/<name>.json\`.
 \`\`\`text
 mods/<name>/
   mod.json        # { "id", "name", "entry": "index.html", "permissions": [...], "networkAllowlist": [...] }
-  index.html      # Standard HTML/CSS/JS; include <script src="/pie-mod-sdk.js"></script>
+  index.html      # Standard HTML/CSS/JS; include <script src="/pie-mod-sdk.js" crossorigin="anonymous"></script> (use crossorigin="anonymous" on local scripts for full stack traces in sandboxed iframes)
   *.js, *.css     # Standard Web assets (Canvas/SVG/Video supported)
 \`\`\`
 
@@ -95,8 +95,12 @@ mods/<name>/
 npm run ui:check -- path/to/layout.json path/to/mods/my-mod
 \`\`\`
 
-\`ui:check\` exits \`0\` when valid and non-zero with exact field/syntax diagnostics on failure.
-For visual confirmation of desktop and compact screens, run \`npm run ui-walkthrough\` and inspect the captured screenshots.
+- \`ui:check\` exits \`0\` when valid and non-zero with exact field/syntax diagnostics on failure.
+- After hot-reloading a Mod in Pie Desktop/Web, browser runtime errors, unhandled promise rejections, CSP violations, \`console.error\`, and \`pie\` Bridge rejections are captured automatically and mirrored to:
+  - \`~/.pi/agent/pie/runtime-diagnostics.json\` (all workspaces, newest entries appended)
+  - \`<modDir>/mod.runtime.log\` (writable project/global Mods; cleared automatically on clean reload)
+- Always inspect \`runtime-diagnostics.json\` or \`mod.runtime.log\` after editing a Mod to verify zero runtime or CSP errors, and fix any reported issues before finishing.
+- For visual confirmation of desktop and compact screens, run \`npm run ui-walkthrough\` and inspect the captured screenshots.
 `;
 }
 
@@ -165,6 +169,14 @@ export type PieLayoutCommand =
   | "session.prompt"
   | "ui.sampleExtension.install";
 
+export interface PieModFsEntry {
+  path: string;
+  name: string;
+  kind: "file" | "dir" | "symlink";
+  size: number | null;
+  modifiedAt: string | null;
+}
+
 export interface PieModApi {
   readonly version: 1;
   getState(): PieModStateSnapshot | null;
@@ -175,11 +187,13 @@ export interface PieModApi {
   onTheme(cb: (vars: PieModThemeVars) => void): () => void;
   run(command: PieLayoutCommand | string, args?: Record<string, unknown>): Promise<unknown>;
   setShared(key: string, value: unknown): Promise<{ values: Record<string, unknown> }>;
+  listFiles(path?: string): Promise<{ entries: PieModFsEntry[] }>;
   readFile(path: string): Promise<{ path: string; content: string; binary: boolean; truncated: boolean; bytes: number }>;
   writeFile(path: string, content: string, expectedRevision?: string): Promise<unknown>;
   getMediaUrl(path: string): Promise<string>;
   getMediaTicket(path: string): Promise<PieMediaTicketInfo>;
   invokeAction(action: string, args?: Record<string, unknown>): Promise<PieExtActionResult>;
+  reportError(message: string, detail?: string): void;
 }
 
 declare global {

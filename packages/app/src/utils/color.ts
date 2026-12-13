@@ -105,3 +105,37 @@ export function desaturateHexColor(hex: string, amount: number): string {
 
   return `#${toHexChannel(linearToSrgb(linearR))}${toHexChannel(linearToSrgb(linearG))}${toHexChannel(linearToSrgb(linearB))}`;
 }
+
+/** WCAG 2.1 relative luminance for `#rgb`/`#rrggbb` colors (0 = black, 1 = white). */
+export function relativeLuminance(hex: string): number | null {
+  const rgb = parseHexColor(hex);
+  if (!rgb) return null;
+  const [r, g, b] = rgb;
+  return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+}
+
+/** WCAG 2.1 contrast ratio between two hex colors (1..21), or null for non-hex inputs. */
+export function contrastRatio(hexA: string, hexB: string): number | null {
+  const la = relativeLuminance(hexA);
+  const lb = relativeLuminance(hexB);
+  if (la === null || lb === null) return null;
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * Picks whichever candidate (dark ink or light ink) achieves higher WCAG
+ * contrast against `backgroundHex`. Used so custom dark-canvas layouts with
+ * light `appearance.accent` never render white text on a bright button.
+ */
+export function pickAccessibleForeground(
+  backgroundHex: string,
+  darkCandidate = "#14161A",
+  lightCandidate = "#FFFFFF",
+): string {
+  const darkRatio = contrastRatio(backgroundHex, darkCandidate);
+  const lightRatio = contrastRatio(backgroundHex, lightCandidate);
+  if (darkRatio === null || lightRatio === null) return lightCandidate;
+  return darkRatio >= lightRatio ? darkCandidate : lightCandidate;
+}

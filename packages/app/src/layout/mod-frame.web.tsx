@@ -9,15 +9,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import type { LayoutAppearanceOverrides } from "@pie/protocol";
+import {
+	hasVisibleChatSurface,
+	type LayoutAppearanceOverrides,
+	type UiRuntimeDiagnosticKind,
+} from "@pie/protocol";
 
 import { resolveDaemonTicketUrl } from "@/lib/daemon-http";
 import {
+	buildModFixPrompt,
 	buildModStateSnapshot,
 	buildModThemeCssVars,
 	handleModBridgeRequest,
 	PIE_MOD_BRIDGE_CHANNEL,
 	PIE_MOD_BRIDGE_VERSION,
+	summarizeBridgeFailureDetail,
 } from "@/layout/mod-bridge";
 import { useConnectionStore } from "@/stores/connection-store";
 import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
@@ -36,6 +42,24 @@ const IFRAME_STYLE: React.CSSProperties = {
 	display: "block",
 	background: "transparent",
 };
+
+const VALID_DIAGNOSTIC_KINDS = new Set<UiRuntimeDiagnosticKind>([
+	"runtime_error",
+	"unhandled_rejection",
+	"csp_violation",
+	"bridge_error",
+	"console_error",
+	"load_error",
+]);
+
+interface ModFatalErrorState {
+	kind: UiRuntimeDiagnosticKind;
+	message: string;
+	source?: string;
+	detail?: string;
+}
+
+const DIAG_DEDUPE_WINDOW_MS = 2_000;
 
 export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 	const { t } = useTranslation();
@@ -59,10 +83,47 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 
 	const [entryUrl, setEntryUrl] = useState<string | null>(null);
 	const [reloadCounter, setReloadCounter] = useState(0);
-	const [modError, setModError] = useState<string | null>(null);
+	const [modError, setModError] = useState<ModFatalErrorState | null>(null);
+	const [askSent, setAskSent] = useState(false);
 	const [ready, setReady] = useState(false);
 
 	const iframeRef = useRef<HTMLIFrameElement | null>(null);
+	const lastReportedRef = useRef<{ key: string; at: number } | null>(null);
+
+	const reportDiagnostic = (entry: {
+		kind: UiRuntimeDiagnosticKind;
+		message: string;
+		detail?: string;
+		source?: string;
+		fatal: boolean;
+	}) => {
+		if (!conn) return;
+		const dedupeKey = `${entry.kind}:${entry.message}`;
+		const now = Date.now();
+		if (
+			lastReportedRef.current &&
+			lastReportedRef.current.key === dedupeKey &&
+			now - lastReportedRef.current.at < DIAG_DEDUPE_WINDOW_MS
+		) {
+			return;
+		}
+		lastReportedRef.current = { key: dedupeKey, at: now };
+		void conn
+			.request("ui.diagnostics.report", {
+				...(workspaceId ? { workspaceId } : {}),
+				modId,
+				nodeId,
+				layoutId: activeLayoutId,
+				kind: entry.kind,
+				message: entry.message,
+				...(entry.detail ? { detail: entry.detail } : {}),
+				...(entry.source ? { source: entry.source } : {}),
+				fatal: entry.fatal,
+			})
+			.catch(() => {
+				// Best-effort telemetry; never interrupt Mod isolation.
+			});
+	};
 
 	const themeVars = useMemo(
 		() => buildModThemeCssVars(theme.colors, appearance),
@@ -76,6 +137,7 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 		let cancelled = false;
 		let hardRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 		setModError(null);
+		setAskSent(false);
 		setReady(false);
 		if (!conn || !wsUrl) {
 			setEntryUrl(null);
@@ -94,7 +156,12 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 				if (cancelled) return;
 				const url = resolveDaemonTicketUrl(wsUrl, ticket.entryUrlPath);
 				if (!url) {
-					setModError("invalid_daemon_origin");
+					setModError({ kind: "load_error", message: "invalid_daemon_origin" });
+					reportDiagnostic({
+						kind: "load_error",
+						message: "invalid_daemon_origin",
+						fatal: true,
+					});
 					return;
 				}
 				setEntryUrl(url);
@@ -106,7 +173,13 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 			})
 			.catch((err: unknown) => {
 				if (cancelled) return;
-				setModError(err instanceof Error ? err.message : String(err));
+				const message = err instanceof Error ? err.message : String(err);
+				setModError({ kind: "load_error", message });
+				reportDiagnostic({
+					kind: "load_error",
+					message,
+					fatal: true,
+				});
 			});
 		return () => {
 			cancelled = true;
@@ -156,13 +229,27 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 				});
 				return;
 			}
-			if (msg.type === "error") {
-				const text = typeof msg.message === "string" ? msg.message : "Mod runtime error";
-				setModError(text);
+			if (msg.type === "error" || msg.type === "diagnostic") {
+				const rawKind = typeof msg.kind === "string" ? (msg.kind as UiRuntimeDiagnosticKind) : "runtime_error";
+				const kind: UiRuntimeDiagnosticKind = VALID_DIAGNOSTIC_KINDS.has(rawKind)
+					? rawKind
+					: "runtime_error";
+				const message = typeof msg.message === "string" && msg.message.trim()
+					? msg.message.trim()
+					: "Mod runtime error";
+				const source = typeof msg.source === "string" && msg.source.trim() ? msg.source.trim() : undefined;
+				const detail = typeof msg.detail === "string" && msg.detail.trim() ? msg.detail.trim() : undefined;
+				const fatal = msg.type === "error" ? true : msg.fatal === true;
+				if (fatal) {
+					setModError({ kind, message, source, detail });
+					setAskSent(false);
+				}
+				reportDiagnostic({ kind, message, source, detail, fatal });
 				return;
 			}
 			if (msg.type === "request" && typeof msg.id === "string" && typeof msg.method === "string") {
 				const requestId = msg.id;
+				const method = msg.method;
 				if (!modSummary) {
 					postToMod({ type: "response", id: requestId, ok: false, error: "mod_not_found" });
 					return;
@@ -173,9 +260,17 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 						: {};
 				void handleModBridgeRequest(
 					{ mod: modSummary, workspaceId, wsUrl, client: conn },
-					msg.method,
+					method,
 					reqArgs,
 				).then((res) => {
+					if (!res.ok) {
+						reportDiagnostic({
+							kind: "bridge_error",
+							message: `${method}: ${res.error}`,
+							detail: summarizeBridgeFailureDetail(method, reqArgs),
+							fatal: false,
+						});
+					}
 					postToMod({
 						type: "response",
 						id: requestId,
@@ -210,20 +305,60 @@ export function ModFrame({ modId, nodeId, props, appearance }: ModFrameProps) {
 	}
 
 	if (modError) {
+		const handleAskPi = () => {
+			const prompt = buildModFixPrompt({
+				modId,
+				kind: modError.kind,
+				message: modError.message,
+				source: modError.source,
+				detail: modError.detail,
+				sourceDir: modSummary.sourceDir,
+			});
+			useConnectionStore.getState().prefillComposer(prompt);
+			const layoutState = useDesktopLayoutStore.getState();
+			if (!hasVisibleChatSurface(layoutState.getActiveLayout(), layoutState.getActiveInteraction())) {
+				layoutState.runCommand("layout.switch", { name: "coding" });
+			}
+			setAskSent(true);
+		};
 		return (
 			<View style={styles.errorBox} testID={`mod-error-${nodeId}`}>
 				<Text style={styles.errorTitle}>{t("layout.modError", { mod: modId })}</Text>
 				<Text style={styles.errorDetail} numberOfLines={4}>
-					{modError}
+					{modError.message}
 				</Text>
-				<Pressable
-					accessibilityRole="button"
-					accessibilityLabel={t("layout.modReload")}
-					onPress={() => setReloadCounter((c) => c + 1)}
-					style={({ pressed }) => [styles.reloadBtn, pressed && styles.pressed]}
-				>
-					<Text style={styles.reloadBtnText}>{t("layout.modReload")}</Text>
-				</Pressable>
+				{modError.source ? (
+					<Text style={styles.errorSource} numberOfLines={1}>
+						{modError.source}
+					</Text>
+				) : null}
+				<View style={styles.errorActions}>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={t("layout.modReload")}
+						onPress={() => setReloadCounter((c) => c + 1)}
+						style={({ pressed }) => [styles.reloadBtn, pressed && styles.pressed]}
+					>
+						<Text style={styles.reloadBtnText}>{t("layout.modReload")}</Text>
+					</Pressable>
+					{sessionId ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={t("layout.modAskPiFix")}
+							testID={`mod-ask-pi-${nodeId}`}
+							disabled={askSent}
+							onPress={handleAskPi}
+							style={({ pressed }) => [
+								styles.secondaryBtn,
+								(pressed || askSent) && styles.pressed,
+							]}
+						>
+							<Text style={styles.secondaryBtnText}>
+								{askSent ? t("layout.modAskPiSent") : t("layout.modAskPiFix")}
+							</Text>
+						</Pressable>
+					) : null}
+				</View>
 			</View>
 		);
 	}
@@ -306,6 +441,17 @@ const styles = StyleSheet.create((theme) => ({
 		fontSize: theme.fontSize.sm,
 		textAlign: "center",
 	},
+	errorSource: {
+		color: theme.colors.foregroundMuted,
+		fontFamily: theme.fontFamily.mono,
+		fontSize: theme.fontSize.sm,
+	},
+	errorActions: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: theme.spacing[2],
+		marginTop: theme.spacing[1],
+	},
 	reloadBtn: {
 		paddingHorizontal: theme.spacing[3],
 		paddingVertical: theme.spacing[1],
@@ -314,6 +460,19 @@ const styles = StyleSheet.create((theme) => ({
 	},
 	reloadBtnText: {
 		color: theme.colors.accentForeground,
+		fontSize: theme.fontSize.sm,
+		fontWeight: theme.fontWeight.medium,
+	},
+	secondaryBtn: {
+		paddingHorizontal: theme.spacing[3],
+		paddingVertical: theme.spacing[1],
+		borderRadius: theme.borderRadius.md,
+		borderWidth: theme.borderWidth[1],
+		borderColor: theme.colors.borderAccent,
+		backgroundColor: theme.colors.surface0,
+	},
+	secondaryBtnText: {
+		color: theme.colors.foreground,
 		fontSize: theme.fontSize.sm,
 		fontWeight: theme.fontWeight.medium,
 	},

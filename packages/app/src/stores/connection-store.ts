@@ -173,6 +173,8 @@ interface ConnectionState {
 	respondDialog: (requestId: string, answer: DialogAnswer) => Promise<void>;
 	/** Clear pending editor text after Composer applies it. */
 	clearPendingEditorText: () => void;
+	/** Prefill Composer draft text (reuses pendingEditorText single source of truth). */
+	prefillComposer: (text: string) => void;
 	clearError: () => void;
 	/** Load one older page and prepend it; false when there is nothing to do. */
 	loadOlderEntries: () => Promise<boolean>;
@@ -424,6 +426,11 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
 	},
 
 	clearPendingEditorText: () => set({ pendingEditorText: null }),
+
+	prefillComposer: (text) => {
+		const seq = ++extEventSeq;
+		set({ pendingEditorText: { seq, text } });
+	},
 
 	clearError: () => set({ error: null }),
 

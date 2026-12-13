@@ -291,10 +291,43 @@ async function runPackagedUiSmoke(winApp, sidecar, consoleErrors) {
 		throw new Error(`Expected 206 RIFF range response, got ${rangeRes.status} ${rangeText}`);
 	}
 
+	// Switch assistant -> clip-studio and verify dark-canvas Mod + computed --pie-on-accent + canvas.
+	await winApp.webContents.executeJavaScript(`(() => {
+		const trigger = document.querySelector('[data-testid="layout-switcher-trigger"]');
+		if (!trigger) throw new Error("missing layout-switcher-trigger");
+		trigger.click();
+	})()`);
+	await waitUntil(
+		() => winApp.webContents.executeJavaScript(`Boolean(document.querySelector('[data-testid="layout-menu-item-clip-studio"]'))`),
+		"layout-menu-item-clip-studio",
+	);
+	await winApp.webContents.executeJavaScript(`document.querySelector('[data-testid="layout-menu-item-clip-studio"]').click()`);
+
+	const clipProbe = await waitUntil(async () => {
+		for (const frame of winApp.webContents.mainFrame.frames) {
+			if (!frame.url.startsWith(`${daemonOrigin}/pie-mod/`)) continue;
+			const probe = await frame
+				.executeJavaScript(`(() => {
+					const canvas = document.getElementById("timeline-canvas");
+					if (!canvas) return null;
+					const s = getComputedStyle(document.documentElement);
+					const surface = s.getPropertyValue("--pie-surface-0").trim().toLowerCase();
+					const onAccent = s.getPropertyValue("--pie-on-accent").trim().toLowerCase();
+					return surface && onAccent && canvas.width > 0 ? { surface, onAccent, width: canvas.width } : null;
+				})()`)
+				.catch(() => null);
+			if (probe) return probe;
+		}
+		return null;
+	}, "clip-timeline dark canvas probe");
+	if (clipProbe.surface !== "#111318" || clipProbe.onAccent !== "#14161a") {
+		throw new Error(`Unexpected clip-studio theme probe: ${JSON.stringify(clipProbe)}`);
+	}
+
 	if (consoleErrors.length > 0) {
 		throw new Error(`Console/CSP errors during packaged UI smoke: ${consoleErrors.join(" | ")}`);
 	}
-	console.log(`[smoke:ui] verified pie-app:// <-> ${daemonOrigin} Mod iframe, Bridge (${bridgeCheck.probe.surface}), and HTTP Range 206`);
+	console.log(`[smoke:ui] verified pie-app:// <-> ${daemonOrigin} assistant (${bridgeCheck.probe.surface}), clip-studio (${clipProbe.surface}/${clipProbe.onAccent}, canvas=${clipProbe.width}px), and HTTP Range 206`);
 }
 
 // pie-app:// serves the Expo web bundle. Native absolute asset paths

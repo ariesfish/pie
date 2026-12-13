@@ -3,6 +3,12 @@
  * ui.workspace.setLayout, ui.shared.get/set (ADR-0009).
  */
 
+import type {
+	UiLayoutTemplateKind,
+	UiModPermission,
+	UiModTemplateKind,
+	UiRuntimeDiagnosticKind,
+} from "@pie/protocol";
 import type { CommandRouter } from "../commands.js";
 import type { HandlerDeps } from "./deps.js";
 import { optionalString, requiredString } from "./args.js";
@@ -35,10 +41,43 @@ export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): vo
 		return deps.uiService.cloneLayout(workspaceId, sourceId, asId, scope);
 	});
 
+	router.register("ui.layouts.create", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const id = requiredString(args, "id");
+		const name = optionalString(args, "name");
+		const rawScope = optionalString(args, "scope");
+		const scope: "global" | "project" = rawScope === "project" ? "project" : "global";
+		const rawTemplate = optionalString(args, "template");
+		const template: UiLayoutTemplateKind = rawTemplate === "studio" ? "studio" : "split-mod";
+		const modId = optionalString(args, "modId");
+		if (scope === "project" && workspaceId) {
+			deps.trustService.setTrusted(workspaceId, true);
+		}
+		return deps.uiService.createLayout(workspaceId, { id, name, scope, template, modId });
+	});
+
 	router.register("ui.mods.list", async (args) => {
 		const workspaceId = optionalString(args, "workspaceId");
 		deps.uiService.ensureWatch(workspaceId);
 		return deps.uiService.listMods(workspaceId);
+	});
+
+	router.register("ui.mods.scaffold", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const id = requiredString(args, "id");
+		const name = optionalString(args, "name");
+		const rawScope = optionalString(args, "scope");
+		const scope: "global" | "project" = rawScope === "project" ? "project" : "global";
+		const rawTemplate = optionalString(args, "template");
+		const template: UiModTemplateKind = rawTemplate === "canvas" ? "canvas" : "starter";
+		const rawPerms = args["permissions"];
+		const permissions = Array.isArray(rawPerms)
+			? (rawPerms.filter((p): p is UiModPermission => typeof p === "string"))
+			: undefined;
+		if (scope === "project" && workspaceId) {
+			deps.trustService.setTrusted(workspaceId, true);
+		}
+		return deps.uiService.scaffoldMod(workspaceId, { id, name, scope, template, permissions });
 	});
 
 	router.register("ui.workspace.setLayout", async (args) => {
@@ -80,6 +119,43 @@ export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): vo
 			throw new UiServiceError("not_found", `Mod "${modId}" not found`);
 		}
 		return deps.uiHttpService.issueModTicket(mod, deps.daemonOrigin(), ttlMs);
+	});
+
+	router.register("ui.diagnostics.report", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const modId = requiredString(args, "modId");
+		const kind = requiredString(args, "kind") as UiRuntimeDiagnosticKind;
+		const message = requiredString(args, "message");
+		const nodeId = optionalString(args, "nodeId");
+		const layoutId = optionalString(args, "layoutId");
+		const detail = optionalString(args, "detail");
+		const source = optionalString(args, "source");
+		const fatal = typeof args["fatal"] === "boolean" ? args["fatal"] : false;
+		const diagnostic = await deps.uiService.reportRuntimeDiagnostic(workspaceId, {
+			modId,
+			kind,
+			message,
+			nodeId,
+			layoutId,
+			detail,
+			source,
+			fatal,
+		});
+		return { diagnostic };
+	});
+
+	router.register("ui.diagnostics.list", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const modId = optionalString(args, "modId");
+		const rawLimit = args["limit"];
+		const limit = typeof rawLimit === "number" && Number.isFinite(rawLimit) ? rawLimit : undefined;
+		return deps.uiService.listDiagnostics(workspaceId, { modId, limit });
+	});
+
+	router.register("ui.diagnostics.clear", async (args) => {
+		const workspaceId = optionalString(args, "workspaceId");
+		const modId = optionalString(args, "modId");
+		return deps.uiService.clearRuntimeDiagnostics(workspaceId, modId);
 	});
 
 	router.register("ui.sampleExtension.install", async (args) => {

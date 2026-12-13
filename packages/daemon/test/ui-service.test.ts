@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DesktopLayoutDocument, UiChangedData } from "@pie/protocol";
 import { UiService, UiServiceError } from "../src/services/ui-service.js";
+import { validateUiPath } from "../src/services/ui-validator.js";
 
 function makeLayout(id: string, name: string): DesktopLayoutDocument {
 	return {
@@ -255,5 +257,198 @@ describe("UiService — four-tier resolution, clone protection, fallback, and wa
 
 		expect(() => service.installSampleExtension(workspaceDir, "../secret")).toThrow(UiServiceError);
 		expect(() => service.installSampleExtension(workspaceDir, "nonexistent")).toThrow(UiServiceError);
+	});
+
+	it("records bounded Mod runtime diagnostics, mirrors runtime-diagnostics.json and mod.runtime.log, and clears cleanly", async () => {
+		const modDir = join(workspaceDir, ".pi", "pie", "mods", "diag-mod");
+		mkdirSync(modDir, { recursive: true });
+		writeFileSync(
+			join(modDir, "mod.json"),
+			JSON.stringify({ id: "diag-mod", name: "Diag Mod", entry: "index.html" }),
+			"utf8",
+		);
+		writeFileSync(join(modDir, "index.html"), "<!doctype html><script src='/pie-mod-sdk.js'></script>", "utf8");
+
+		const events: Array<{ kinds: string[] }> = [];
+		service.setBroadcaster((ev) => events.push({ kinds: ev.kinds }));
+
+		const first = await service.reportRuntimeDiagnostic(workspaceDir, {
+			modId: "diag-mod",
+			nodeId: "slot_1",
+			layoutId: "coding",
+			kind: "csp_violation",
+			message: "CSP blocked connect-src (https://evil.example)",
+			detail: "violatedDirective=connect-src",
+			fatal: false,
+		});
+		expect(first.modId).toBe("diag-mod");
+		expect(first.fatal).toBe(false);
+		expect(events.some((e) => e.kinds.includes("diagnostics"))).toBe(true);
+
+		const snapPath = join(agentDir, "pie", "runtime-diagnostics.json");
+		const modLogPath = join(modDir, "mod.runtime.log");
+		expect(existsSync(snapPath)).toBe(true);
+		expect(existsSync(modLogPath)).toBe(true);
+		expect(readFileSync(modLogPath, "utf8")).toContain("csp_violation");
+		expect(readFileSync(snapPath, "utf8")).toContain("https://evil.example");
+
+		// Ring buffer caps at 50 entries and returns newest first.
+		for (let i = 0; i < 55; i += 1) {
+			await service.reportRuntimeDiagnostic(workspaceDir, {
+				modId: "diag-mod",
+				kind: "console_error",
+				message: `burst-${i}`,
+				fatal: false,
+			});
+		}
+		const listed = await service.listDiagnostics(workspaceDir, { modId: "diag-mod" });
+		expect(listed.runtimeErrors).toHaveLength(50);
+		expect(listed.runtimeErrors[0]!.message).toBe("burst-54");
+
+		const cleared = await service.clearRuntimeDiagnostics(workspaceDir, "diag-mod");
+		expect(cleared.cleared).toBe(50);
+		expect(existsSync(modLogPath)).toBe(false);
+		const afterClear = await service.listDiagnostics(workspaceDir);
+		expect(afterClear.runtimeErrors).toHaveLength(0);
+
+		await expect(
+			service.reportRuntimeDiagnostic(workspaceDir, {
+				modId: "../escape",
+				kind: "runtime_error",
+				message: "nope",
+			}),
+		).rejects.toThrow(UiServiceError);
+	});
+
+	it("scaffolds starter/canvas Mods and creates split-mod/studio Layouts passing ui:check", async () => {
+		const starter = await service.scaffoldMod(workspaceDir, {
+			id: "notes-mod",
+			name: "Notes Mod",
+			scope: "project",
+			template: "starter",
+			permissions: ["read_fs"],
+		});
+		expect(starter.mod.id).toBe("notes-mod");
+		expect(starter.mod.tier).toBe("project");
+		expect(starter.relativeEntryPath).toBe(".pi/pie/mods/notes-mod/app.js");
+		const starterCheck = validateUiPath(starter.mod.sourceDir!);
+		expect(starterCheck.ok).toBe(true);
+		expect(starterCheck.warnings).toHaveLength(0);
+
+		const canvas = await service.scaffoldMod(workspaceDir, {
+			id: "board-mod",
+			scope: "global",
+			template: "canvas",
+		});
+		expect(canvas.mod.tier).toBe("global");
+		const canvasCheck = validateUiPath(canvas.mod.sourceDir!);
+		expect(canvasCheck.ok).toBe(true);
+		expect(canvasCheck.warnings).toHaveLength(0);
+
+		// Reject duplicate & shipped Mod ids
+		await expect(
+			service.scaffoldMod(workspaceDir, { id: "notes-mod", scope: "project" }),
+		).rejects.toThrow(UiServiceError);
+		await expect(
+			service.scaffoldMod(workspaceDir, { id: "media-preview", scope: "project" }),
+		).rejects.toThrow(UiServiceError);
+
+		// Create studio layout referencing scaffolded Mod
+		const studio = await service.createLayout(workspaceDir, {
+			id: "notes-studio",
+			scope: "project",
+			template: "studio",
+			modId: "notes-mod",
+		});
+		expect(studio.summary.id).toBe("notes-studio");
+		expect(studio.relativePath).toBe(".pi/pie/layouts/notes-studio.json");
+		const studioCheck = validateUiPath(studio.summary.sourcePath!, {
+			workspaceDir,
+			agentDir,
+		});
+		expect(studioCheck.ok).toBe(true);
+		expect(studioCheck.warnings).toHaveLength(0);
+
+		// Reject shipped `coding` & missing modId
+		await expect(
+			service.createLayout(workspaceDir, { id: "coding", scope: "project" }),
+		).rejects.toThrow(UiServiceError);
+		await expect(
+			service.createLayout(workspaceDir, { id: "broken-ref", scope: "project", modId: "missing-mod" }),
+		).rejects.toThrow(UiServiceError);
+	});
+
+	it("discovers shipped clip-studio layout & clip-timeline Mod and runs clip-studio extension actions", async () => {
+		const { layouts } = await service.listLayouts(workspaceDir);
+		const clipLayout = layouts.find((l) => l.id === "clip-studio");
+		expect(clipLayout).toMatchObject({ id: "clip-studio", tier: "shipped", readonly: true });
+
+		const { mods } = await service.listMods(workspaceDir);
+		const clipMod = mods.find((m) => m.id === "clip-timeline");
+		expect(clipMod).toMatchObject({
+			id: "clip-timeline",
+			tier: "shipped",
+			readonly: true,
+			permissions: ["media", "actions"],
+		});
+
+		const installed = service.installSampleExtension(workspaceDir, "clip-studio");
+		expect(installed.alreadyInstalled).toBe(false);
+		expect(existsSync(installed.installedPath)).toBe(true);
+
+		// Load installed extension factory and invoke all 4 actions against workspaceDir.
+		const mod = (await import(/* @vite-ignore */ pathToFileURL(installed.installedPath).href)) as {
+			default: (pi: { registerTool: (def: unknown) => void }) => void;
+		};
+		const tools = new Map<
+			string,
+			{ execute: (id: string, params: Record<string, unknown>, s: unknown, u: unknown, ctx: { cwd: string }) => Promise<{ details: { project: { mediaPath: string; trimInSec: number; trimOutSec: number; markers: Array<{ id: string; label: string; timeSec: number; kind: string }> }; marker?: { id: string } } }> }
+		>();
+		mod.default({
+			registerTool: (def) => {
+				const d = def as { name: string };
+				tools.set(d.name, def as never);
+			},
+		});
+		expect([...tools.keys()].sort()).toEqual([
+			"clip_marker_add",
+			"clip_marker_remove",
+			"clip_project_get",
+			"clip_trim_set",
+		]);
+
+		const initial = await tools.get("clip_project_get")!.execute("t1", {}, undefined, undefined, { cwd: workspaceDir });
+		expect(initial.details.project.markers.length).toBe(3);
+
+		const added = await tools.get("clip_marker_add")!.execute(
+			"t2",
+			{ timeSec: 12.25, label: "Key transition", kind: "cut" },
+			undefined,
+			undefined,
+			{ cwd: workspaceDir },
+		);
+		expect(added.details.project.markers.some((m) => m.label === "Key transition")).toBe(true);
+		const markerId = added.details.marker!.id;
+
+		const trimmed = await tools.get("clip_trim_set")!.execute(
+			"t3",
+			{ trimInSec: 8, trimOutSec: 40, mediaPath: "media/demo.mp4" },
+			undefined,
+			undefined,
+			{ cwd: workspaceDir },
+		);
+		expect(trimmed.details.project.trimInSec).toBe(8);
+		expect(trimmed.details.project.trimOutSec).toBe(40);
+		expect(trimmed.details.project.mediaPath).toBe("media/demo.mp4");
+
+		const removed = await tools.get("clip_marker_remove")!.execute(
+			"t4",
+			{ id: markerId },
+			undefined,
+			undefined,
+			{ cwd: workspaceDir },
+		);
+		expect(removed.details.project.markers.some((m) => m.id === markerId)).toBe(false);
+		expect(existsSync(join(workspaceDir, ".pi", "clip-project.json"))).toBe(true);
 	});
 });

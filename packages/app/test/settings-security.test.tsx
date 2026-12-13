@@ -16,9 +16,10 @@ vi.mock("expo-router", () => ({
 	useLocalSearchParams: () => ({ tab: "general" }),
 }));
 
-vi.mock("@/constants/layout", () => ({
-	useIsCompactFormFactor: () => false,
-}));
+vi.mock("@/constants/layout", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/constants/layout")>();
+	return { ...actual, useIsCompactFormFactor: () => false };
+});
 
 describe("SettingsScreen Security & Governance (T-002)", () => {
 	beforeEach(() => {

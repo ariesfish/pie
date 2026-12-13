@@ -4,6 +4,7 @@
  * time that adding any BuiltinBlockKind fails typecheck until mounted here.
  */
 import { View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
 
 import { ChatList } from "@/components/chat/chat-list";
 import { Composer } from "@/components/chat/composer";
@@ -15,8 +16,6 @@ import { ChangesPanel } from "@/components/panels/changes-panel";
 import { FilesPanel } from "@/components/panels/files-panel";
 import { WidgetsPanel } from "@/components/widgets/widget-view";
 import { registerBuiltinBlocks, type BuiltinBlockProps } from "@/panels/panel-registry";
-
-const flexStyle = { flex: 1, minWidth: 0, minHeight: 0 } as const;
 
 function SidebarBlock(_props: BuiltinBlockProps) {
 	return <LeftSidebar />;
@@ -31,13 +30,13 @@ function SplitWorkspaceBlock(_props: BuiltinBlockProps) {
 }
 
 /**
- * Standalone session chat block. Reserves the optional `sessionId` slot on the
- * Layout schema for future multi-session layouts while keeping Phase 1 on the
- * single active session without mutating global focus on mount (ADR-0009).
+ * Standalone session chat block. Grounds itself on DESIGN.md `surface0` so
+ * custom layouts with dark `appearance` overrides never bleed dark canvas
+ * behind host ink text (ADR-0009, feature-mod-authoring-studio/T-003).
  */
 function SessionBlock(_props: BuiltinBlockProps) {
 	return (
-		<View style={flexStyle}>
+		<View style={styles.sessionHost} testID="builtin-session-host">
 			<ChatList />
 			<Composer />
 		</View>
@@ -52,33 +51,56 @@ function ChangesBlock(_props: BuiltinBlockProps) {
 	return <ChangesPanel />;
 }
 
+function ExplorerHost({ mode }: { mode: "files" | "changes" | "history" | "resources" | "usage" | "activity" }) {
+	return (
+		<View style={styles.explorerHost}>
+			<ExplorerPane mode={mode} />
+		</View>
+	);
+}
+
 function ExplorerFilesBlock(_props: BuiltinBlockProps) {
-	return <ExplorerPane mode="files" />;
+	return <ExplorerHost mode="files" />;
 }
 
 function ExplorerChangesBlock(_props: BuiltinBlockProps) {
-	return <ExplorerPane mode="changes" />;
+	return <ExplorerHost mode="changes" />;
 }
 
 function ExplorerHistoryBlock(_props: BuiltinBlockProps) {
-	return <ExplorerPane mode="history" />;
+	return <ExplorerHost mode="history" />;
 }
 
 function ExplorerResourcesBlock(_props: BuiltinBlockProps) {
-	return <ExplorerPane mode="resources" />;
+	return <ExplorerHost mode="resources" />;
 }
 
 function ExplorerUsageBlock(_props: BuiltinBlockProps) {
-	return <ExplorerPane mode="usage" />;
+	return <ExplorerHost mode="usage" />;
 }
 
 function ExplorerActivityBlock(_props: BuiltinBlockProps) {
-	return <ExplorerPane mode="activity" />;
+	return <ExplorerHost mode="activity" />;
 }
 
 function WidgetsBlock(_props: BuiltinBlockProps) {
 	return <WidgetsPanel />;
 }
+
+const styles = StyleSheet.create((theme) => ({
+	sessionHost: {
+		flex: 1,
+		minWidth: 0,
+		minHeight: 0,
+		backgroundColor: theme.colors.surface0,
+	},
+	explorerHost: {
+		flex: 1,
+		minWidth: 0,
+		minHeight: 0,
+		backgroundColor: theme.colors.surface1,
+	},
+}));
 
 registerBuiltinBlocks({
 	sidebar: SidebarBlock,

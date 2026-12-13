@@ -18,9 +18,14 @@ import type {
 	ProjectTrustReason,
 	UiDiagnosticError,
 	UiLayoutSummary,
+	UiLayoutTemplateKind,
 	UiMediaTicketResult,
+	UiModPermission,
 	UiModSummary,
+	UiModTemplateKind,
 	UiModTicketResult,
+	UiRuntimeDiagnostic,
+	UiRuntimeDiagnosticKind,
 } from "./ui.js";
 import type { ContextUsage, FileVersionInfo, FsEntryInfo, FsReadResult, FsWriteResult, GitDiffFile, GitStatusResult, ModelCatalogItem, ModelRef, PackageInfo, ScopedModel, SessionEntry, SkillInfo, ThinkingLevel } from "./values.js";
 
@@ -534,12 +539,45 @@ export interface CommandMap {
 			layout: DesktopLayoutDocument;
 		};
 	};
+	/** Create a new writable desktop layout from a built-in authoring template. */
+	"ui.layouts.create": {
+		args: {
+			workspaceId?: WorkspaceId;
+			id: string;
+			name?: string;
+			scope?: "global" | "project";
+			template?: UiLayoutTemplateKind;
+			modId?: string;
+		};
+		result: {
+			summary: UiLayoutSummary;
+			layout: DesktopLayoutDocument;
+			relativePath?: string;
+		};
+	};
 	/** List resolved external Mods across all four tiers plus diagnostics. */
 	"ui.mods.list": {
 		args: { workspaceId?: WorkspaceId };
 		result: {
 			mods: UiModSummary[];
 			errors: UiDiagnosticError[];
+		};
+	};
+	/** Scaffold a new zero-build Mod directory (`mod.json`, `index.html`, `app.js`). */
+	"ui.mods.scaffold": {
+		args: {
+			workspaceId?: WorkspaceId;
+			id: string;
+			name?: string;
+			scope?: "global" | "project";
+			template?: UiModTemplateKind;
+			permissions?: UiModPermission[];
+		};
+		result: {
+			mod: UiModSummary;
+			files: string[];
+			entryPath: string;
+			relativeEntryPath?: string;
 		};
 	};
 	/** Persist or clear a workspace's default desktop layout binding. */
@@ -566,6 +604,34 @@ export interface CommandMap {
 	"ui.mod.ticket": {
 		args: { workspaceId?: WorkspaceId; modId: string; ttlMs?: number };
 		result: UiModTicketResult;
+	};
+	/** Record a sandboxed Mod runtime/CSP/Bridge diagnostic in the daemon feed and mirror file. */
+	"ui.diagnostics.report": {
+		args: {
+			workspaceId?: WorkspaceId;
+			modId: string;
+			nodeId?: string;
+			layoutId?: string;
+			kind: UiRuntimeDiagnosticKind;
+			message: string;
+			detail?: string;
+			source?: string;
+			fatal?: boolean;
+		};
+		result: { diagnostic: UiRuntimeDiagnostic };
+	};
+	/** Query combined static validation errors and recent live Mod runtime diagnostics. */
+	"ui.diagnostics.list": {
+		args: { workspaceId?: WorkspaceId; modId?: string; limit?: number };
+		result: {
+			staticErrors: UiDiagnosticError[];
+			runtimeErrors: UiRuntimeDiagnostic[];
+		};
+	};
+	/** Clear stored runtime diagnostics for a workspace (optionally scoped to one Mod). */
+	"ui.diagnostics.clear": {
+		args: { workspaceId?: WorkspaceId; modId?: string };
+		result: { cleared: number };
 	};
 	/** Copy an allowlisted shipped sample Pi extension into `<workspace>/.pi/extensions/` and reload idle sessions. */
 	"ui.sampleExtension.install": {

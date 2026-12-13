@@ -220,4 +220,35 @@ describe("pie Mod Bridge contract", () => {
 		);
 		expect(allowed.ok).toBe(true);
 	});
+
+	it("computes high-contrast --pie-on-accent when a dark-canvas layout overrides accent with a light color", () => {
+		const vars = buildModThemeCssVars(
+			{
+				surface0: "#ffffff",
+				foreground: "#14161a",
+				accent: "#14161a",
+				accentForeground: "#ffffff",
+			},
+			{
+				surface0: "#111318",
+				foreground: "#EDF0F5",
+				accent: "#EDF0F5",
+			},
+		);
+		expect(vars["--pie-accent"]).toBe("#EDF0F5");
+		expect(vars["--pie-on-accent"]).toBe("#14161a");
+
+		const darkAccentVars = buildModThemeCssVars(
+			{
+				surface0: "#ffffff",
+				foreground: "#14161a",
+				accent: "#14161a",
+				accentForeground: "#ffffff",
+			},
+			{
+				accent: "#1E3A8A",
+			},
+		);
+		expect(darkAccentVars["--pie-on-accent"]).toBe("#ffffff");
+	});
 });

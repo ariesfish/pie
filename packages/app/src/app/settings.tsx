@@ -36,12 +36,20 @@ import {
 	type PermissionPolicyMode,
 	type UiDiagnosticError,
 	type UiLayoutSummary,
+	type UiLayoutTemplateKind,
 	type UiModSummary,
+	type UiModTemplateKind,
+	type UiRuntimeDiagnostic,
+	resolveNodeState,
+	type LayoutNode,
+	type DesktopLayoutInteractionState,
 } from "@pie/protocol";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { buildModFixPrompt } from "@/layout/mod-bridge";
 import { useConnectionStore } from "@/stores/connection-store";
 import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
+import { useTabsStore } from "@/stores/tabs-store";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
@@ -68,6 +76,22 @@ function emptyDraft(): ModelProviderDraft {
 	return { id: "", models: [{ id: "" }] };
 }
 
+function layoutHasVisibleFilesSurface(
+	node: LayoutNode,
+	interaction: DesktopLayoutInteractionState,
+): boolean {
+	const state = resolveNodeState(node, interaction);
+	if (state.hidden) return false;
+	if (node.type === "block") {
+		return "builtin" in node.content && (node.content.builtin === "files" || node.content.builtin === "split_workspace");
+	}
+	if (node.type === "stack") {
+		const active = node.children.find((c) => c.id === state.activeChildId) ?? node.children[0];
+		return active ? layoutHasVisibleFilesSurface(active, interaction) : false;
+	}
+	return node.children.some((c) => layoutHasVisibleFilesSurface(c, interaction));
+}
+
 export default function SettingsScreen() {
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
@@ -81,6 +105,7 @@ export default function SettingsScreen() {
 	const workspaceDefaultLayoutId = useDesktopLayoutStore((s) => s.workspaceDefaultLayoutId);
 	const mods = useDesktopLayoutStore((s) => s.mods);
 	const diagnostics = useDesktopLayoutStore((s) => s.diagnostics);
+	const runtimeDiagnostics = useDesktopLayoutStore((s) => s.runtimeDiagnostics);
 	const compact = useIsCompactFormFactor();
 	const density = compact ? styles.touch : styles.dense;
 	const buttonSize = compact ? "md" : "sm";
@@ -95,6 +120,15 @@ export default function SettingsScreen() {
 	const [cloneSourceId, setCloneSourceId] = useState<string | null>(null);
 	const [cloneTargetId, setCloneTargetId] = useState("");
 	const [cloneScope, setCloneScope] = useState<"global" | "project">("global");
+	const [creatingLayout, setCreatingLayout] = useState(false);
+	const [newLayoutId, setNewLayoutId] = useState("");
+	const [newLayoutScope, setNewLayoutScope] = useState<"global" | "project">("project");
+	const [newLayoutTemplate, setNewLayoutTemplate] = useState<UiLayoutTemplateKind>("studio");
+	const [newLayoutModId, setNewLayoutModId] = useState("");
+	const [creatingMod, setCreatingMod] = useState(false);
+	const [newModId, setNewModId] = useState("");
+	const [newModScope, setNewModScope] = useState<"global" | "project">("project");
+	const [newModTemplate, setNewModTemplate] = useState<UiModTemplateKind>("starter");
 	const [overview, setOverview] = useState<ConfigOverview | null>(null);
 	const [content, setContent] = useState("");
 	const [revision, setRevision] = useState("");
@@ -468,6 +502,124 @@ export default function SettingsScreen() {
 		}
 	};
 
+	const createWorkbenchLayout = async () => {
+		if (!conn || !newLayoutId.trim()) return;
+		const id = newLayoutId.trim();
+		const scope = newLayoutScope === "project" && workspaceId ? "project" : "global";
+		setWorkbenchBusy("create-layout");
+		setWorkbenchNote(null);
+		setError(null);
+		try {
+			await conn.request("ui.layouts.create", {
+				...(workspaceId ? { workspaceId } : {}),
+				id,
+				scope,
+				template: newLayoutTemplate,
+				...(newLayoutModId ? { modId: newLayoutModId } : {}),
+			});
+			if (workspaceId) {
+				await useDesktopLayoutStore.getState().syncFromDaemon(conn, workspaceId, {
+					preserveActive: true,
+				});
+			}
+			setCreatingLayout(false);
+			setNewLayoutId("");
+			setWorkbenchNote(t("layout.layoutCreated", { id }));
+		} catch (err) {
+			setError(
+				t("layout.layoutCreateFailed", {
+					reason: errorMessage(err) ?? errorCode(err) ?? "error",
+				}),
+			);
+		} finally {
+			setWorkbenchBusy(null);
+		}
+	};
+
+	const scaffoldWorkbenchMod = async () => {
+		if (!conn || !newModId.trim()) return;
+		const id = newModId.trim();
+		const scope = newModScope === "project" && workspaceId ? "project" : "global";
+		setWorkbenchBusy("create-mod");
+		setWorkbenchNote(null);
+		setError(null);
+		try {
+			await conn.request("ui.mods.scaffold", {
+				...(workspaceId ? { workspaceId } : {}),
+				id,
+				scope,
+				template: newModTemplate,
+			});
+			if (workspaceId) {
+				await useDesktopLayoutStore.getState().syncFromDaemon(conn, workspaceId, {
+					preserveActive: true,
+					bumpModRevision: true,
+				});
+			}
+			setCreatingMod(false);
+			setNewModId("");
+			setWorkbenchNote(t("layout.modCreated", { id }));
+		} catch (err) {
+			setError(
+				t("layout.modCreateFailed", {
+					reason: errorMessage(err) ?? errorCode(err) ?? "error",
+				}),
+			);
+		} finally {
+			setWorkbenchBusy(null);
+		}
+	};
+
+	const openProjectFileInWorkbench = async (relativePath: string) => {
+		const layoutStore = useDesktopLayoutStore.getState();
+		if (
+			!layoutHasVisibleFilesSurface(
+				layoutStore.getActiveLayout().root,
+				layoutStore.getActiveInteraction(),
+			)
+		) {
+			await layoutStore.switchAndBindLayout(conn, "coding");
+		}
+		useTabsStore.getState().openFiles();
+		void useWorkspaceStore.getState().openPath(relativePath);
+		router.back();
+	};
+
+	const askPiToEditPath = (kind: "layout" | "mod", id: string, path?: string) => {
+		if (!sessionId) return;
+		const target = path ? `${kind} "${id}" at ${path}` : `${kind} "${id}"`;
+		const prompt = `Please inspect and help me customize Pie ${target}. Validate any edits with \`npm run ui:check\`.`;
+		void useConnectionStore.getState().sendPrompt(prompt, "auto");
+		router.back();
+	};
+
+	const clearWorkbenchDiagnostics = async () => {
+		if (!conn) return;
+		setWorkbenchBusy("clear-diag");
+		setWorkbenchNote(null);
+		try {
+			await useDesktopLayoutStore.getState().clearRuntimeDiagnostics(conn);
+			setWorkbenchNote(t("layout.diagnosticsCleared"));
+		} finally {
+			setWorkbenchBusy(null);
+		}
+	};
+
+	const askPiToFixDiagnostic = (diag: UiRuntimeDiagnostic) => {
+		if (!sessionId) return;
+		const mod = mods.find((m) => m.id === diag.modId);
+		const prompt = buildModFixPrompt({
+			modId: diag.modId,
+			kind: diag.kind,
+			message: diag.message,
+			source: diag.source,
+			detail: diag.detail,
+			sourceDir: mod?.sourceDir,
+		});
+		void useConnectionStore.getState().sendPrompt(prompt, "auto");
+		router.back();
+	};
+
 	const setPermissionPolicy = async (nextMode: PermissionPolicyMode) => {
 		if (!conn || securityBusy !== null) return;
 		setSecurityBusy("policy");
@@ -599,13 +751,26 @@ export default function SettingsScreen() {
 						defaultLayoutId={workspaceDefaultLayoutId}
 						mods={mods}
 						diagnostics={diagnostics}
+						runtimeDiagnostics={runtimeDiagnostics}
+						hasSession={Boolean(sessionId)}
 						workbenchBusy={workbenchBusy}
 						workbenchNote={workbenchNote}
 						cloneSourceId={cloneSourceId}
 						cloneTargetId={cloneTargetId}
 						cloneScope={cloneScope}
+						creatingLayout={creatingLayout}
+						newLayoutId={newLayoutId}
+						newLayoutScope={newLayoutScope}
+						newLayoutTemplate={newLayoutTemplate}
+						newLayoutModId={newLayoutModId}
+						creatingMod={creatingMod}
+						newModId={newModId}
+						newModScope={newModScope}
+						newModTemplate={newModTemplate}
 						onUseLayout={(id) => void useWorkbenchLayout(id)}
 						onStartClone={(id) => {
+							setCreatingLayout(false);
+							setCreatingMod(false);
 							setCloneSourceId(id);
 							setCloneTargetId(`${id}-custom`);
 							setCloneScope(workspaceId ? "project" : "global");
@@ -617,6 +782,42 @@ export default function SettingsScreen() {
 						onCloneTargetChange={setCloneTargetId}
 						onCloneScopeChange={setCloneScope}
 						onConfirmClone={() => void cloneWorkbenchLayout()}
+						onStartCreateLayout={() => {
+							setCloneSourceId(null);
+							setCreatingMod(false);
+							setCreatingLayout(true);
+							setNewLayoutScope(workspaceId ? "project" : "global");
+							setNewLayoutId("");
+						}}
+						onCancelCreateLayout={() => {
+							setCreatingLayout(false);
+							setNewLayoutId("");
+						}}
+						onNewLayoutIdChange={setNewLayoutId}
+						onNewLayoutScopeChange={setNewLayoutScope}
+						onNewLayoutTemplateChange={setNewLayoutTemplate}
+						onNewLayoutModIdChange={setNewLayoutModId}
+						onConfirmCreateLayout={() => void createWorkbenchLayout()}
+						onStartCreateMod={() => {
+							setCloneSourceId(null);
+							setCreatingLayout(false);
+							setCreatingMod(true);
+							setNewModScope(workspaceId ? "project" : "global");
+							setNewModId("");
+						}}
+						onCancelCreateMod={() => {
+							setCreatingMod(false);
+							setNewModId("");
+						}}
+						onNewModIdChange={setNewModId}
+						onNewModScopeChange={setNewModScope}
+						onNewModTemplateChange={setNewModTemplate}
+						onConfirmCreateMod={() => void scaffoldWorkbenchMod()}
+						onEditProjectLayout={(id) => void openProjectFileInWorkbench(`.pi/pie/layouts/${id}.json`)}
+						onEditProjectMod={(mod) => void openProjectFileInWorkbench(`.pi/pie/mods/${mod.id}/${mod.entry}`)}
+						onAskPiEdit={(kind, id, path) => askPiToEditPath(kind, id, path)}
+						onClearRuntimeDiagnostics={() => void clearWorkbenchDiagnostics()}
+						onAskPiFixDiagnostic={askPiToFixDiagnostic}
 						compact={compact}
 						buttonSize={buttonSize}
 					/>
@@ -1121,17 +1322,46 @@ function ExtensionsPanel({
 	defaultLayoutId,
 	mods,
 	diagnostics,
+	runtimeDiagnostics,
+	hasSession,
 	workbenchBusy,
 	workbenchNote,
 	cloneSourceId,
 	cloneTargetId,
 	cloneScope,
+	creatingLayout,
+	newLayoutId,
+	newLayoutScope,
+	newLayoutTemplate,
+	newLayoutModId,
+	creatingMod,
+	newModId,
+	newModScope,
+	newModTemplate,
 	onUseLayout,
 	onStartClone,
 	onCancelClone,
 	onCloneTargetChange,
 	onCloneScopeChange,
 	onConfirmClone,
+	onStartCreateLayout,
+	onCancelCreateLayout,
+	onNewLayoutIdChange,
+	onNewLayoutScopeChange,
+	onNewLayoutTemplateChange,
+	onNewLayoutModIdChange,
+	onConfirmCreateLayout,
+	onStartCreateMod,
+	onCancelCreateMod,
+	onNewModIdChange,
+	onNewModScopeChange,
+	onNewModTemplateChange,
+	onConfirmCreateMod,
+	onEditProjectLayout,
+	onEditProjectMod,
+	onAskPiEdit,
+	onClearRuntimeDiagnostics,
+	onAskPiFixDiagnostic,
 	compact,
 	buttonSize,
 }: {
@@ -1153,17 +1383,46 @@ function ExtensionsPanel({
 	defaultLayoutId: string;
 	mods: UiModSummary[];
 	diagnostics: UiDiagnosticError[];
+	runtimeDiagnostics: UiRuntimeDiagnostic[];
+	hasSession: boolean;
 	workbenchBusy: string | null;
 	workbenchNote: string | null;
 	cloneSourceId: string | null;
 	cloneTargetId: string;
 	cloneScope: "global" | "project";
+	creatingLayout: boolean;
+	newLayoutId: string;
+	newLayoutScope: "global" | "project";
+	newLayoutTemplate: UiLayoutTemplateKind;
+	newLayoutModId: string;
+	creatingMod: boolean;
+	newModId: string;
+	newModScope: "global" | "project";
+	newModTemplate: UiModTemplateKind;
 	onUseLayout: (id: string) => void;
 	onStartClone: (id: string) => void;
 	onCancelClone: () => void;
 	onCloneTargetChange: (value: string) => void;
 	onCloneScopeChange: (value: "global" | "project") => void;
 	onConfirmClone: () => void;
+	onStartCreateLayout: () => void;
+	onCancelCreateLayout: () => void;
+	onNewLayoutIdChange: (value: string) => void;
+	onNewLayoutScopeChange: (value: "global" | "project") => void;
+	onNewLayoutTemplateChange: (value: UiLayoutTemplateKind) => void;
+	onNewLayoutModIdChange: (value: string) => void;
+	onConfirmCreateLayout: () => void;
+	onStartCreateMod: () => void;
+	onCancelCreateMod: () => void;
+	onNewModIdChange: (value: string) => void;
+	onNewModScopeChange: (value: "global" | "project") => void;
+	onNewModTemplateChange: (value: UiModTemplateKind) => void;
+	onConfirmCreateMod: () => void;
+	onEditProjectLayout: (id: string) => void;
+	onEditProjectMod: (mod: UiModSummary) => void;
+	onAskPiEdit: (kind: "layout" | "mod", id: string, path?: string) => void;
+	onClearRuntimeDiagnostics: () => void;
+	onAskPiFixDiagnostic: (diag: UiRuntimeDiagnostic) => void;
 	compact: boolean;
 	buttonSize: "sm" | "md";
 }) {
@@ -1243,10 +1502,25 @@ function ExtensionsPanel({
 				<Text style={styles.sectionTitle}>{t("layout.workbenchTitle")}</Text>
 				{workbenchNote ? <Text style={styles.hint}>{workbenchNote}</Text> : null}
 
-				<Text style={styles.summaryTitle}>{t("layout.workbenchLayouts")}</Text>
+				<View style={styles.subHead}>
+					<Text style={styles.summaryTitle}>{t("layout.workbenchLayouts")}</Text>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={t("layout.newLayout")}
+						testID="settings-new-layout-btn"
+						disabled={workbenchBusy !== null}
+						onPress={onStartCreateLayout}
+						style={[styles.secondaryAction, styles.inlineAddBtn, density]}
+					>
+						<Plus size={12} color={theme.colors.foregroundMuted} strokeWidth={1.75} />
+						<Text style={styles.secondaryActionText}>{t("layout.newLayout")}</Text>
+					</Pressable>
+				</View>
 				{layouts.map((item) => {
 					const isActive = item.id === activeLayoutId;
 					const isDefault = item.id === defaultLayoutId;
+					const editableProject = item.tier === "project" && !item.readonly;
+					const editableGlobal = item.tier === "global" && !item.readonly;
 					return (
 						<View key={item.id} style={styles.packageRow} testID={`settings-layout-${item.id}`}>
 							<PanelsTopLeft size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
@@ -1259,6 +1533,11 @@ function ExtensionsPanel({
 									{isActive ? ` · ${t("layout.activeBadge")}` : ""}
 									{isDefault ? ` · ${t("settings.defaultBadge")}` : ""}
 								</Text>
+								{editableGlobal && item.sourcePath ? (
+									<Text style={styles.mono} numberOfLines={1}>
+										{item.sourcePath}
+									</Text>
+								) : null}
 								{item.error ? (
 									<Text style={styles.error} numberOfLines={2}>
 										{item.error}
@@ -1277,6 +1556,30 @@ function ExtensionsPanel({
 									<Text style={styles.secondaryActionText}>{t("layout.useLayout")}</Text>
 								</Pressable>
 							) : null}
+							{editableProject ? (
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel={`${t("layout.editInFiles")} ${item.name}`}
+									testID={`settings-edit-layout-${item.id}`}
+									disabled={workbenchBusy !== null}
+									onPress={() => onEditProjectLayout(item.id)}
+									style={[styles.iconButton, density]}
+									hitSlop={8}
+								>
+									<Pencil size={13} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+								</Pressable>
+							) : editableGlobal && hasSession ? (
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel={`${t("layout.askPiEdit")} ${item.name}`}
+									testID={`settings-ask-edit-layout-${item.id}`}
+									disabled={workbenchBusy !== null}
+									onPress={() => onAskPiEdit("layout", item.id, item.sourcePath)}
+									style={[styles.secondaryAction, density]}
+								>
+									<Text style={styles.secondaryActionText}>{t("layout.askPiEdit")}</Text>
+								</Pressable>
+							) : null}
 							<Pressable
 								accessibilityRole="button"
 								accessibilityLabel={`${t("layout.cloneLayout")} ${item.name}`}
@@ -1291,6 +1594,90 @@ function ExtensionsPanel({
 						</View>
 					);
 				})}
+
+				{creatingLayout ? (
+					<View style={styles.form} testID="settings-create-layout-form">
+						<Text style={styles.formSection}>{t("layout.newLayoutTitle")}</Text>
+						<SegmentedControl
+							options={[
+								{ value: "global", label: t("layout.tier.global") },
+								{
+									value: "project",
+									label: t("layout.tier.project"),
+									disabled: !workspaceId ? true : undefined,
+								},
+							]}
+							value={newLayoutScope}
+							onValueChange={(next) => onNewLayoutScopeChange(next as "global" | "project")}
+						/>
+						<SegmentedControl
+							options={[
+								{ value: "studio", label: t("layout.layoutTemplateStudio") },
+								{ value: "split-mod", label: t("layout.layoutTemplateSplit") },
+							]}
+							value={newLayoutTemplate}
+							onValueChange={(next) => onNewLayoutTemplateChange(next as UiLayoutTemplateKind)}
+						/>
+						{mods.length > 0 ? (
+							<View style={styles.chipRow}>
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel={t("layout.layoutTargetModNone")}
+									onPress={() => onNewLayoutModIdChange("")}
+									style={[styles.modChip, !newLayoutModId && styles.modChipActive]}
+								>
+									<Text style={styles.modChipText}>{t("layout.layoutTargetModNone")}</Text>
+								</Pressable>
+								{mods.map((m) => (
+									<Pressable
+										key={m.id}
+										accessibilityRole="button"
+										accessibilityLabel={m.name}
+										testID={`settings-layout-mod-opt-${m.id}`}
+										onPress={() => onNewLayoutModIdChange(m.id)}
+										style={[styles.modChip, newLayoutModId === m.id && styles.modChipActive]}
+									>
+										<Text style={styles.modChipText}>{m.id}</Text>
+									</Pressable>
+								))}
+							</View>
+						) : null}
+						<View style={styles.installRow}>
+							<TextInput
+								value={newLayoutId}
+								onChangeText={onNewLayoutIdChange}
+								placeholder={t("layout.newLayoutPlaceholder")}
+								accessibilityLabel={t("layout.newLayoutPlaceholder")}
+								testID="settings-new-layout-input"
+								autoCapitalize="none"
+								autoCorrect={false}
+								style={[styles.installInput, density]}
+							/>
+							<Button
+								variant="outline"
+								hitSlop={10}
+								size={buttonSize}
+								style={styles.buttonShape}
+								testID="settings-new-layout-confirm"
+								disabled={!newLayoutId.trim() || workbenchBusy !== null}
+								loading={workbenchBusy === "create-layout"}
+								onPress={onConfirmCreateLayout}
+							>
+								{t("layout.newLayoutConfirm")}
+							</Button>
+							<Button
+								variant="ghost"
+								hitSlop={10}
+								size={buttonSize}
+								style={styles.buttonShape}
+								disabled={workbenchBusy !== null}
+								onPress={onCancelCreateLayout}
+							>
+								{t("common.cancel")}
+							</Button>
+						</View>
+					</View>
+				) : null}
 
 				{cloneSourceId ? (
 					<View style={styles.form} testID="settings-clone-form">
@@ -1345,34 +1732,141 @@ function ExtensionsPanel({
 					</View>
 				) : null}
 
-				<Text style={styles.summaryTitle}>{t("layout.workbenchMods")}</Text>
+				<View style={styles.subHead}>
+					<Text style={styles.summaryTitle}>{t("layout.workbenchMods")}</Text>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={t("layout.newMod")}
+						testID="settings-new-mod-btn"
+						disabled={workbenchBusy !== null}
+						onPress={onStartCreateMod}
+						style={[styles.secondaryAction, styles.inlineAddBtn, density]}
+					>
+						<Plus size={12} color={theme.colors.foregroundMuted} strokeWidth={1.75} />
+						<Text style={styles.secondaryActionText}>{t("layout.newMod")}</Text>
+					</Pressable>
+				</View>
+
+				{creatingMod ? (
+					<View style={styles.form} testID="settings-create-mod-form">
+						<Text style={styles.formSection}>{t("layout.newModTitle")}</Text>
+						<SegmentedControl
+							options={[
+								{ value: "global", label: t("layout.tier.global") },
+								{
+									value: "project",
+									label: t("layout.tier.project"),
+									disabled: !workspaceId ? true : undefined,
+								},
+							]}
+							value={newModScope}
+							onValueChange={(next) => onNewModScopeChange(next as "global" | "project")}
+						/>
+						<SegmentedControl
+							options={[
+								{ value: "starter", label: t("layout.modTemplateStarter") },
+								{ value: "canvas", label: t("layout.modTemplateCanvas") },
+							]}
+							value={newModTemplate}
+							onValueChange={(next) => onNewModTemplateChange(next as UiModTemplateKind)}
+						/>
+						<View style={styles.installRow}>
+							<TextInput
+								value={newModId}
+								onChangeText={onNewModIdChange}
+								placeholder={t("layout.newModPlaceholder")}
+								accessibilityLabel={t("layout.newModPlaceholder")}
+								testID="settings-new-mod-input"
+								autoCapitalize="none"
+								autoCorrect={false}
+								style={[styles.installInput, density]}
+							/>
+							<Button
+								variant="outline"
+								hitSlop={10}
+								size={buttonSize}
+								style={styles.buttonShape}
+								testID="settings-new-mod-confirm"
+								disabled={!newModId.trim() || workbenchBusy !== null}
+								loading={workbenchBusy === "create-mod"}
+								onPress={onConfirmCreateMod}
+							>
+								{t("layout.newModConfirm")}
+							</Button>
+							<Button
+								variant="ghost"
+								hitSlop={10}
+								size={buttonSize}
+								style={styles.buttonShape}
+								disabled={workbenchBusy !== null}
+								onPress={onCancelCreateMod}
+							>
+								{t("common.cancel")}
+							</Button>
+						</View>
+					</View>
+				) : null}
+
 				{mods.length === 0 ? (
 					<Text style={styles.hint}>{t("layout.noMods")}</Text>
 				) : (
-					mods.map((mod) => (
-						<View key={mod.id} style={styles.packageRow} testID={`settings-mod-${mod.id}`}>
-							<Blocks size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
-							<View style={styles.packageMain}>
-								<Text style={styles.packageSource} numberOfLines={1}>
-									{mod.name}
-								</Text>
-								<Text style={styles.packageMeta}>
-									{mod.id} · {t(`layout.tier.${mod.tier}`)} ·{" "}
-									{mod.permissions.length > 0
-										? t("layout.modPermissions", { list: mod.permissions.join(", ") })
-										: t("layout.modNoPermissions")}
-									{mod.networkAllowlist.length > 0
-										? ` · ${t("layout.modAllowlistCount", { count: mod.networkAllowlist.length })}`
-										: ""}
-								</Text>
-								{mod.error ? (
-									<Text style={styles.error} numberOfLines={2}>
-										{mod.error}
+					mods.map((mod) => {
+						const editableProject = mod.tier === "project" && !mod.readonly;
+						const editableGlobal = mod.tier === "global" && !mod.readonly;
+						return (
+							<View key={mod.id} style={styles.packageRow} testID={`settings-mod-${mod.id}`}>
+								<Blocks size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+								<View style={styles.packageMain}>
+									<Text style={styles.packageSource} numberOfLines={1}>
+										{mod.name}
 									</Text>
+									<Text style={styles.packageMeta}>
+										{mod.id} · {t(`layout.tier.${mod.tier}`)} ·{" "}
+										{mod.permissions.length > 0
+											? t("layout.modPermissions", { list: mod.permissions.join(", ") })
+											: t("layout.modNoPermissions")}
+										{mod.networkAllowlist.length > 0
+											? ` · ${t("layout.modAllowlistCount", { count: mod.networkAllowlist.length })}`
+											: ""}
+									</Text>
+									{editableGlobal && mod.sourceDir ? (
+										<Text style={styles.mono} numberOfLines={1}>
+											{mod.sourceDir}
+										</Text>
+									) : null}
+									{mod.error ? (
+										<Text style={styles.error} numberOfLines={2}>
+											{mod.error}
+										</Text>
+									) : null}
+								</View>
+								{editableProject ? (
+									<Pressable
+										accessibilityRole="button"
+										accessibilityLabel={`${t("layout.editInFiles")} ${mod.name}`}
+										testID={`settings-edit-mod-${mod.id}`}
+										disabled={workbenchBusy !== null}
+										onPress={() => onEditProjectMod(mod)}
+										style={[styles.iconButton, density]}
+										hitSlop={8}
+									>
+										<Pencil size={13} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+									</Pressable>
+								) : editableGlobal && hasSession ? (
+									<Pressable
+										accessibilityRole="button"
+										accessibilityLabel={`${t("layout.askPiEdit")} ${mod.name}`}
+										testID={`settings-ask-edit-mod-${mod.id}`}
+										disabled={workbenchBusy !== null}
+										onPress={() => onAskPiEdit("mod", mod.id, mod.sourceDir)}
+										style={[styles.secondaryAction, density]}
+									>
+										<Text style={styles.secondaryActionText}>{t("layout.askPiEdit")}</Text>
+									</Pressable>
 								) : null}
 							</View>
-						</View>
-					))
+						);
+					})
 				)}
 
 				{diagnostics.length > 0 ? (
@@ -1390,6 +1884,65 @@ function ExtensionsPanel({
 								<Text style={styles.mono} numberOfLines={1}>
 									{diag.path}
 								</Text>
+							</View>
+						))}
+					</View>
+				) : null}
+
+				{runtimeDiagnostics.length > 0 ? (
+					<View style={styles.runtimeDiagBox} testID="settings-runtime-diagnostics">
+						<View style={styles.subHead}>
+							<View style={styles.diagnosticHead}>
+								<AlertTriangle size={14} color={theme.colors.statusWarning} strokeWidth={1.5} />
+								<Text style={styles.diagnosticTitle}>
+									{t("layout.runtimeDiagnostics", { count: runtimeDiagnostics.length })}
+								</Text>
+							</View>
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel={t("layout.clearDiagnostics")}
+								testID="settings-clear-diagnostics"
+								disabled={workbenchBusy !== null}
+								onPress={onClearRuntimeDiagnostics}
+								style={[styles.secondaryAction, density]}
+							>
+								<Text style={styles.secondaryActionText}>{t("layout.clearDiagnostics")}</Text>
+							</Pressable>
+						</View>
+						{runtimeDiagnostics.slice(0, 12).map((diag, idx) => (
+							<View key={diag.id} style={styles.runtimeDiagItem} testID={`settings-runtime-diag-${idx}`}>
+								<View style={styles.runtimeDiagMetaRow}>
+									<View style={styles.diagKindChip}>
+										<Text style={styles.diagKindChipText}>
+											{t(`layout.diagKind.${diag.kind}` as never)}
+										</Text>
+									</View>
+									<Text style={styles.diagnosticTitle} numberOfLines={1}>
+										{diag.modId}
+									</Text>
+									{hasSession ? (
+										<Pressable
+											accessibilityRole="button"
+											accessibilityLabel={`${t("layout.modAskPiFix")} ${diag.modId}`}
+											testID={`settings-ask-pi-fix-${idx}`}
+											onPress={() => onAskPiFixDiagnostic(diag)}
+											style={[styles.secondaryAction, styles.fixAction]}
+										>
+											<Text style={styles.secondaryActionText}>{t("layout.modAskPiFix")}</Text>
+										</Pressable>
+									) : null}
+								</View>
+								<Text style={styles.runtimeDiagMsg}>{diag.message}</Text>
+								{diag.source ? (
+									<Text style={styles.mono} numberOfLines={1}>
+										{diag.source}
+									</Text>
+								) : null}
+								{diag.detail ? (
+									<Text style={styles.mono} numberOfLines={2}>
+										{diag.detail}
+									</Text>
+								) : null}
 							</View>
 						))}
 					</View>
@@ -1812,5 +2365,77 @@ const styles = StyleSheet.create((theme) => ({
 		color: theme.colors.foreground,
 		fontSize: theme.fontSize.sm,
 		fontWeight: theme.fontWeight.medium,
+	},
+	subHead: {
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: theme.spacing[2],
+		marginTop: theme.spacing[1],
+	},
+	inlineAddBtn: {
+		flexDirection: "row",
+		gap: theme.spacing[1],
+	},
+	chipRow: {
+		flexDirection: "row",
+		flexWrap: "wrap",
+		gap: theme.spacing[1],
+	},
+	modChip: {
+		paddingHorizontal: theme.spacing[2],
+		paddingVertical: theme.spacing[1],
+		borderRadius: theme.borderRadius.md,
+		borderWidth: theme.borderWidth[1],
+		borderColor: theme.colors.border,
+		backgroundColor: theme.colors.surface0,
+	},
+	modChipActive: {
+		backgroundColor: theme.colors.surface2,
+		borderColor: theme.colors.borderAccent,
+	},
+	modChipText: {
+		color: theme.colors.foreground,
+		fontSize: theme.fontSize.sm,
+	},
+	runtimeDiagBox: {
+		gap: theme.spacing[2],
+		padding: theme.spacing[2],
+		borderRadius: theme.borderRadius.md,
+		borderWidth: theme.borderWidth[1],
+		borderColor: theme.colors.borderAccent,
+		backgroundColor: theme.colors.surface1,
+	},
+	runtimeDiagItem: {
+		gap: 3,
+		paddingTop: theme.spacing[1.5],
+		borderTopWidth: theme.borderWidth[1],
+		borderTopColor: theme.colors.border,
+	},
+	runtimeDiagMetaRow: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: theme.spacing[1.5],
+		flexWrap: "wrap",
+	},
+	diagKindChip: {
+		paddingHorizontal: theme.spacing[1.5],
+		paddingVertical: 1,
+		borderRadius: theme.borderRadius.sm,
+		backgroundColor: theme.colors.surface2,
+	},
+	diagKindChipText: {
+		color: theme.colors.foregroundMuted,
+		fontSize: theme.fontSize.sm,
+		fontWeight: theme.fontWeight.medium,
+	},
+	runtimeDiagMsg: {
+		color: theme.colors.foreground,
+		fontSize: theme.fontSize.sm,
+	},
+	fixAction: {
+		marginLeft: "auto",
+		minHeight: 26,
+		paddingVertical: 2,
 	},
 }));

@@ -9,7 +9,7 @@
  * chat from the demo page instead.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
@@ -629,6 +629,97 @@ try {
 		throw new Error("expected untrusted_ping action withheld again after revoke");
 	}
 	ok("daemon.security.get/set + workspace.trust revoke", `updated=${secAsk.updatedSessions} reloaded=${revokedRes.reloadedSessions}`);
+
+	// --- Mod Authoring Studio & Clip Studio (feature-mod-authoring-studio/T-001..T-004) ---
+	const scaffolded = await request("ui.mods.scaffold", {
+		workspaceId: workspace,
+		id: "smoke-canvas-mod",
+		name: "Smoke Canvas",
+		scope: "project",
+		template: "canvas",
+	});
+	if (scaffolded.mod?.id !== "smoke-canvas-mod" || scaffolded.relativeEntryPath !== ".pi/pie/mods/smoke-canvas-mod/app.js") {
+		throw new Error(`unexpected ui.mods.scaffold result: ${JSON.stringify(scaffolded)}`);
+	}
+	const createdLayout = await request("ui.layouts.create", {
+		workspaceId: workspace,
+		id: "smoke-studio",
+		scope: "project",
+		template: "studio",
+		modId: "smoke-canvas-mod",
+	});
+	if (createdLayout.summary?.id !== "smoke-studio" || createdLayout.relativePath !== ".pi/pie/layouts/smoke-studio.json") {
+		throw new Error(`unexpected ui.layouts.create result: ${JSON.stringify(createdLayout)}`);
+	}
+	ok("ui.mods.scaffold + ui.layouts.create", `mod=${scaffolded.mod.id} layout=${createdLayout.summary.id}`);
+
+	const diagReport = await request("ui.diagnostics.report", {
+		workspaceId: workspace,
+		modId: "smoke-canvas-mod",
+		kind: "csp_violation",
+		message: "CSP blocked connect-src (https://blocked.example)",
+		source: "app.js:12:4",
+		fatal: false,
+	});
+	const diagList = await request("ui.diagnostics.list", {
+		workspaceId: workspace,
+		modId: "smoke-canvas-mod",
+	});
+	const snapPath = join(dir, "agent-home", "pie", "runtime-diagnostics.json");
+	if (
+		!diagReport.diagnostic?.id ||
+		diagList.runtimeErrors.length !== 1 ||
+		!existsSync(snapPath)
+	) {
+		throw new Error(`unexpected diagnostics round-trip: ${JSON.stringify({ diagReport, diagList })}`);
+	}
+	const diagCleared = await request("ui.diagnostics.clear", {
+		workspaceId: workspace,
+		modId: "smoke-canvas-mod",
+	});
+	if (diagCleared.cleared !== 1) {
+		throw new Error(`expected 1 cleared diagnostic, got ${JSON.stringify(diagCleared)}`);
+	}
+	ok("ui.diagnostics.report/list/clear + disk snapshot", `cleared=${diagCleared.cleared}`);
+
+	const clipLayouts = await request("ui.layouts.list", { workspaceId: workspace });
+	const clipMods = await request("ui.mods.list", { workspaceId: workspace });
+	if (
+		!clipLayouts.layouts.some((l: any) => l.id === "clip-studio") ||
+		!clipMods.mods.some((m: any) => m.id === "clip-timeline")
+	) {
+		throw new Error("shipped clip-studio layout or clip-timeline Mod missing");
+	}
+	const clipInstall = await request("ui.sampleExtension.install", {
+		workspaceId: workspace,
+		id: "clip-studio",
+	});
+	if (clipInstall.id !== "clip-studio" || clipInstall.reloadedSessions < 1) {
+		throw new Error(`unexpected clip-studio install: ${JSON.stringify(clipInstall)}`);
+	}
+	const clipAdded = await request("ext.action.invoke", {
+		sessionId: actionSess.sessionId,
+		action: "clip_marker_add",
+		args: { timeSec: 15.5, label: "Smoke cut", kind: "cut" },
+	});
+	const clipTrimmed = await request("ext.action.invoke", {
+		sessionId: actionSess.sessionId,
+		action: "clip_trim_set",
+		args: { trimInSec: 5, trimOutSec: 45 },
+	});
+	if (
+		!clipAdded.details?.marker?.id ||
+		clipTrimmed.details?.project?.trimInSec !== 5 ||
+		clipTrimmed.details?.project?.trimOutSec !== 45
+	) {
+		throw new Error(`unexpected clip-studio actions: ${JSON.stringify({ clipAdded, clipTrimmed })}`);
+	}
+	await request("ext.action.invoke", {
+		sessionId: actionSess.sessionId,
+		action: "clip_marker_remove",
+		args: { id: clipAdded.details.marker.id },
+	});
+	ok("clip-studio shipped showcase + extension actions", `reloaded=${clipInstall.reloadedSessions}`);
 
 	ws.close();
 	await server.stop();

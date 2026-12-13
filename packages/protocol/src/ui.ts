@@ -63,7 +63,32 @@ export interface UiDiagnosticError {
 	message: string;
 }
 
-export type UiChangedKind = "layouts" | "mods" | "shared" | "binding";
+export type UiRuntimeDiagnosticKind =
+	| "runtime_error"
+	| "unhandled_rejection"
+	| "csp_violation"
+	| "bridge_error"
+	| "console_error"
+	| "load_error";
+
+export interface UiRuntimeDiagnostic {
+	id: string;
+	modId: string;
+	nodeId?: string;
+	layoutId?: string;
+	kind: UiRuntimeDiagnosticKind;
+	message: string;
+	detail?: string;
+	source?: string;
+	fatal: boolean;
+	timestamp: string;
+}
+
+export type UiChangedKind = "layouts" | "mods" | "shared" | "binding" | "diagnostics";
+
+export type UiModTemplateKind = "starter" | "canvas";
+
+export type UiLayoutTemplateKind = "split-mod" | "studio";
 
 export interface UiMediaTicketResult {
 	ticket: string;

@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clip Studio Timeline</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--pie-surface-0, #111318);
+      color: var(--pie-foreground, #EDF0F5);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: var(--pie-font-size, 14px);
+    }
+    .studio {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--pie-surface-1, #181B22);
+      border-bottom: 1px solid var(--pie-border, #2E3646);
+      flex-shrink: 0;
+    }
+    .brand {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    .path-input {
+      flex: 1;
+      min-width: 120px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--pie-border, #2E3646);
+      background: var(--pie-surface-0, #111318);
+      color: var(--pie-foreground, #EDF0F5);
+      font-size: 12.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .path-input::placeholder { color: var(--pie-foreground-muted, #9BA6B8); }
+    button {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--pie-border, #2E3646);
+      background: var(--pie-surface-2, #222731);
+      color: var(--pie-foreground, #EDF0F5);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    button.primary {
+      background: var(--pie-accent, #EDF0F5);
+      color: var(--pie-on-accent, #14161A);
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .sync-chip {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--pie-surface-2, #222731);
+      color: var(--pie-foreground-muted, #9BA6B8);
+      white-space: nowrap;
+    }
+    .sync-chip.synced {
+      color: var(--pie-foreground, #EDF0F5);
+      border: 1px solid var(--pie-border, #2E3646);
+    }
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .monitor-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--pie-surface-0, #111318);
+    }
+    .monitor-stage {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 140px;
+      padding: 12px;
+      overflow: hidden;
+    }
+    .monitor-stage video,
+    .monitor-stage audio {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 6px;
+      background: var(--pie-surface-code, #0D0F14);
+    }
+    #monitor-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 6px;
+      border: 1px solid var(--pie-border, #2E3646);
+      background: var(--pie-surface-code, #0D0F14);
+    }
+    .transport {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 12px;
+      background: var(--pie-surface-1, #181B22);
+      border-top: 1px solid var(--pie-border, #2E3646);
+      border-bottom: 1px solid var(--pie-border, #2E3646);
+      flex-shrink: 0;
+    }
+    .timecode {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--pie-surface-code, #0D0F14);
+      border: 1px solid var(--pie-border, #2E3646);
+      color: var(--pie-foreground, #EDF0F5);
+    }
+    .spacer { flex: 1; }
+    .markers-rail {
+      width: 256px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--pie-surface-1, #181B22);
+      border-left: 1px solid var(--pie-border, #2E3646);
+      min-height: 0;
+    }
+    .rail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px 8px;
+      border-bottom: 1px solid var(--pie-border, #2E3646);
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--pie-foreground-muted, #9BA6B8);
+    }
+    .ext-banner {
+      padding: 8px 12px;
+      background: var(--pie-surface-2, #222731);
+      border-bottom: 1px solid var(--pie-border, #2E3646);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--pie-foreground-muted, #9BA6B8);
+    }
+    [hidden] { display: none !important; }
+    .marker-add {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--pie-border, #2E3646);
+    }
+    .marker-input {
+      flex: 1;
+      min-width: 0;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid var(--pie-border, #2E3646);
+      background: var(--pie-surface-0, #111318);
+      color: var(--pie-foreground, #EDF0F5);
+      font-size: 12.5px;
+    }
+    .marker-input::placeholder { color: var(--pie-foreground-muted, #9BA6B8); }
+    .marker-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .marker-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 6px;
+      background: var(--pie-surface-0, #111318);
+      border: 1px solid var(--pie-border, #2E3646);
+      cursor: pointer;
+    }
+    .marker-row:hover { background: var(--pie-surface-2, #222731); }
+    .marker-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .marker-dot.cut { background: var(--pie-warning, #9A6700); }
+    .marker-dot.note { background: var(--pie-accent, #EDF0F5); }
+    .marker-dot.issue { background: var(--pie-danger, #B42318); }
+    .marker-main { flex: 1; min-width: 0; }
+    .marker-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .marker-time {
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--pie-foreground-muted, #9BA6B8);
+    }
+    .marker-del {
+      height: 24px;
+      padding: 0 6px;
+      font-size: 12px;
+      background: transparent;
+      border-color: transparent;
+      color: var(--pie-foreground-muted, #9BA6B8);
+    }
+    .marker-del:hover { color: var(--pie-foreground, #EDF0F5); }
+    .trim-summary {
+      padding: 8px 12px;
+      border-top: 1px solid var(--pie-border, #2E3646);
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--pie-foreground-muted, #9BA6B8);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .timeline-dock {
+      height: 168px;
+      flex-shrink: 0;
+      position: relative;
+      background: var(--pie-surface-code, #0D0F14);
+      border-top: 1px solid var(--pie-border, #2E3646);
+    }
+    #timeline-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: ew-resize;
+      touch-action: none;
+    }
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 12px;
+      font-size: 12px;
+      color: var(--pie-foreground-muted, #9BA6B8);
+      background: var(--pie-surface-1, #181B22);
+      border-top: 1px solid var(--pie-border, #2E3646);
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="studio-root" class="studio" data-playhead="0" data-trim-in="4" data-trim-out="48" data-ext-synced="false" data-marker-count="0">
+    <div class="topbar">
+      <span class="brand">Clip Studio</span>
+      <input id="media-path" class="path-input" type="text" placeholder="Workspace media path (e.g. demo.mp4 or sample.wav)" aria-label="Workspace media path" />
+      <button id="load-media-btn" type="button">Load media</button>
+      <span id="sync-chip" class="sync-chip">Preview mode</span>
+      <button id="ask-pi-btn" type="button" class="primary">Ask Pi</button>
+    </div>
+
+    <div class="workspace">
+      <div class="monitor-col">
+        <div id="monitor-stage" class="monitor-stage">
+          <canvas id="monitor-canvas"></canvas>
+        </div>
+        <div class="transport">
+          <button id="play-btn" type="button" class="primary">Play</button>
+          <button id="step-back-btn" type="button">-1s</button>
+          <button id="step-fwd-btn" type="button">+1s</button>
+          <span id="timecode" class="timecode">00:00.00 / 01:00.00</span>
+          <button id="set-in-btn" type="button">Set In [</button>
+          <button id="set-out-btn" type="button">Set Out ]</button>
+          <span class="spacer"></span>
+          <button id="zoom-out-btn" type="button" aria-label="Zoom out">−</button>
+          <span id="zoom-label" class="sync-chip">1.0×</span>
+          <button id="zoom-in-btn" type="button" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+
+      <aside class="markers-rail">
+        <div class="rail-head">
+          <span>Cut Markers</span>
+          <span id="marker-count-label">0</span>
+        </div>
+        <div id="ext-banner" class="ext-banner" hidden>
+          <span>Enable Clip Studio extension to save markers &amp; trim in <code>.pi/clip-project.json</code>.</span>
+          <button id="enable-ext-btn" type="button" class="primary">Enable Cut-List Extension</button>
+        </div>
+        <div class="marker-add">
+          <input id="marker-input" class="marker-input" type="text" placeholder="Marker label at playhead…" aria-label="Marker label" />
+          <button id="add-marker-btn" type="button">+ Mark</button>
+        </div>
+        <div id="marker-list" class="marker-list"></div>
+        <div class="trim-summary">
+          <span id="trim-in-label">IN 00:04.00</span>
+          <span id="trim-out-label">OUT 00:48.00</span>
+        </div>
+      </aside>
+    </div>
+
+    <div class="timeline-dock">
+      <canvas id="timeline-canvas"></canvas>
+    </div>
+
+    <div class="status-bar">
+      <span id="status-text">Drag timeline to scrub · Space play/pause · [ / ] set In/Out · M add marker</span>
+      <span id="media-meta">Synthetic sequence (60.0s)</span>
+    </div>
+  </div>
+
+  <script src="/pie-mod-sdk.js" crossorigin="anonymous"></script>
+  <script src="./app.js" crossorigin="anonymous"></script>
+</body>
+</html>

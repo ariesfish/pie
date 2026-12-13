@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	BUILTIN_BLOCK_KINDS,
@@ -53,16 +54,22 @@ describe("Agent self-authoring UI loop (T-007): generated docs & headless valida
 			"onTheme",
 			"run",
 			"setShared",
+			"listFiles",
 			"readFile",
 			"writeFile",
 			"getMediaUrl",
 			"getMediaTicket",
 			"invokeAction",
+			"reportError",
 		];
 		for (const method of methods) {
 			expect(dts).toContain(`${method}(`);
 			expect(PIE_MOD_SDK_SOURCE).toContain(`${method}:`);
 		}
+		expect(agentsMd).toContain("runtime-diagnostics.json");
+		expect(agentsMd).toContain("mod.runtime.log");
+		// Embedded browser SDK must always parse cleanly as valid JavaScript.
+		expect(() => new vm.Script(PIE_MOD_SDK_SOURCE, { filename: "pie-mod-sdk.js" })).not.toThrow();
 
 		const written = syncGeneratedUiDocs(root);
 		expect(existsSync(written.agentsMdPath)).toBe(true);
@@ -195,5 +202,22 @@ describe("Agent self-authoring UI loop (T-007): generated docs & headless valida
 		);
 		const okRef = validateUiPath(okRefLayout, { workspaceDir: wsDir });
 		expect(okRef.ok).toBe(true);
+
+		// Low-contrast custom appearance produces a warning while dark high-contrast passes cleanly.
+		const lowContrastLayout = join(layoutsDir, "low-contrast.json");
+		writeFileSync(
+			lowContrastLayout,
+			JSON.stringify({
+				version: 1,
+				id: "low-contrast",
+				name: "Low Contrast",
+				appearance: { surface0: "#111318", foreground: "#222731" },
+				root: { type: "block", id: "slot", content: { builtin: "session" } },
+			}),
+			"utf8",
+		);
+		const lowRes = validateUiPath(lowContrastLayout, { workspaceDir: wsDir });
+		expect(lowRes.ok).toBe(true);
+		expect(lowRes.warnings.some((w) => w.includes("low contrast"))).toBe(true);
 	});
 });

@@ -9,9 +9,11 @@ import {
 	isValidLayoutColor,
 	type LayoutAppearanceOverrides,
 	type UiModSummary,
+	type UiRuntimeDiagnosticKind,
 } from "@pie/protocol";
 
 import { resolveDaemonTicketUrl } from "@/lib/daemon-http";
+import { pickAccessibleForeground } from "@/utils/color";
 import { useConnectionStore } from "@/stores/connection-store";
 import {
 	useDesktopLayoutStore,
@@ -82,12 +84,21 @@ export function buildModThemeCssVars(
 	setVar("--pie-surface-2", pick(appearance?.surface2, colors.surface2));
 	setVar("--pie-surface-code", pick(appearance?.surfaceCode, colors.surfaceCode));
 	setVar("--pie-border", pick(appearance?.border, colors.border));
-	setVar("--pie-border-strong", colors.borderAccent);
+	setVar("--pie-border-strong", pick(appearance?.border, colors.borderAccent));
 	setVar("--pie-foreground", pick(appearance?.foreground, colors.foreground));
 	setVar("--pie-foreground-muted", pick(appearance?.foregroundMuted, colors.foregroundMuted));
-	setVar("--pie-foreground-subtle", colors.foregroundExtraMuted);
-	setVar("--pie-accent", pick(appearance?.accent, colors.accent));
-	setVar("--pie-on-accent", colors.accentForeground);
+	setVar("--pie-foreground-subtle", pick(appearance?.foregroundMuted, colors.foregroundExtraMuted));
+	const resolvedAccent = pick(appearance?.accent, colors.accent);
+	setVar("--pie-accent", resolvedAccent);
+	const resolvedOnAccent =
+		appearance?.accent && isValidLayoutColor(appearance.accent)
+			? pickAccessibleForeground(
+					appearance.accent,
+					colors.foreground,
+					colors.accentForeground,
+				)
+			: colors.accentForeground;
+	setVar("--pie-on-accent", resolvedOnAccent);
 	setVar("--pie-success", colors.statusSuccess);
 	setVar("--pie-warning", colors.statusWarning);
 	setVar("--pie-danger", colors.statusDanger);
@@ -187,6 +198,21 @@ export async function handleModBridgeRequest(
 			return { ok: true, data: { values: useDesktopLayoutStore.getState().sharedValues } };
 		}
 
+		case "fs.list": {
+			if (!hasPerm("read_fs")) return { ok: false, error: "permission_denied:read_fs" };
+			if (!ctx.client || !ctx.workspaceId) return { ok: false, error: "not_connected" };
+			const path = typeof args.path === "string" && args.path.trim() ? args.path.trim() : undefined;
+			try {
+				const data = await ctx.client.request("fs.list", {
+					workspaceId: ctx.workspaceId,
+					...(path ? { path } : {}),
+				});
+				return { ok: true, data };
+			} catch (err) {
+				return { ok: false, error: err instanceof Error ? err.message : String(err) };
+			}
+		}
+
 		case "fs.read": {
 			if (!hasPerm("read_fs")) return { ok: false, error: "permission_denied:read_fs" };
 			if (!ctx.client || !ctx.workspaceId) return { ok: false, error: "not_connected" };
@@ -276,4 +302,55 @@ export async function handleModBridgeRequest(
 		default:
 			return { ok: false, error: `unknown_method:${method}` };
 	}
+}
+
+/**
+ * Summarizes a Bridge request's non-sensitive metadata for diagnostic reporting
+ * (never logs file content or arbitrary action payload bodies).
+ */
+export function summarizeBridgeFailureDetail(
+	method: string,
+	args: Record<string, unknown>,
+): string {
+	const parts: string[] = [`method=${method}`];
+	if (typeof args.command === "string" && args.command) parts.push(`command=${args.command}`);
+	if (typeof args.action === "string" && args.action) parts.push(`action=${args.action}`);
+	if (typeof args.path === "string" && args.path) parts.push(`path=${args.path}`);
+	if (typeof args.key === "string" && args.key) parts.push(`key=${args.key}`);
+	return parts.join(" ");
+}
+
+/**
+ * Formats a concise, structured prompt for Pi Agent to inspect and repair a
+ * Mod runtime/CSP/Bridge error (single source of truth for ModFrame & Settings).
+ */
+export function buildModFixPrompt(input: {
+	modId: string;
+	kind: UiRuntimeDiagnosticKind;
+	message: string;
+	source?: string;
+	detail?: string;
+	sourceDir?: string;
+}): string {
+	const lines = [
+		`Please inspect and fix the runtime error in Pie Mod "${input.modId}".`,
+		`- Kind: ${input.kind}`,
+		`- Message: ${input.message}`,
+	];
+	if (input.source) lines.push(`- Source: ${input.source}`);
+	if (input.sourceDir) lines.push(`- Directory: ${input.sourceDir}`);
+	if (input.detail) lines.push(`- Detail: ${input.detail.slice(0, 600)}`);
+	lines.push("Read the Mod files and runtime diagnostics, fix the issue, and validate with `npm run ui:check`.");
+	return lines.join("\n");
+}
+
+export function buildModEditPrompt(input: {
+	kind: "layout" | "mod";
+	id: string;
+	path?: string;
+}): string {
+	const target = input.path
+		? `${input.kind} "${input.id}" at ${input.path}`
+		: `${input.kind} "${input.id}"`;
+	return `Help me customize Pie ${target}. Read the current files first, follow ~/.pi/agent/pie/AGENTS.md, and validate with \`npm run ui:check\`.`;
 }

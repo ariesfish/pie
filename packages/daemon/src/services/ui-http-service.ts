@@ -213,13 +213,85 @@ export const PIE_MOD_SDK_SOURCE = `(() => {
     }
   });
 
+  function cleanSourcePath(raw) {
+    if (typeof raw !== "string" || !raw) return "";
+    return raw
+      .replace(new RegExp("https?://[^/\\\\s]+/pie-mod/[^/\\\\s]+/", "g"), "")
+      .replace(new RegExp("/pie-mod/[^/\\\\s]+/", "g"), "");
+  }
+
+  function formatLocation(file, line, col) {
+    const clean = cleanSourcePath(file);
+    if (!clean) return undefined;
+    if (typeof line === "number" && line > 0) {
+      return typeof col === "number" && col > 0 ? clean + ":" + line + ":" + col : clean + ":" + line;
+    }
+    return clean;
+  }
+
+  function trimText(val, maxLen) {
+    const s = String(val == null ? "" : val).trim();
+    return s.length > maxLen ? s.slice(0, maxLen) + "…" : s;
+  }
+
+  function emitDiagnostic(kind, message, opts) {
+    const o = opts || {};
+    post({
+      type: "diagnostic",
+      kind,
+      message: trimText(message || "Mod runtime error", 400),
+      ...(o.detail ? { detail: trimText(cleanSourcePath(o.detail), 1200) } : {}),
+      ...(o.source ? { source: trimText(o.source, 240) } : {}),
+      fatal: Boolean(o.fatal),
+    });
+  }
+
   window.addEventListener("error", (ev) => {
-    post({ type: "error", message: String(ev.message || "Uncaught Mod error") });
+    const stack = ev.error && typeof ev.error.stack === "string" ? ev.error.stack : undefined;
+    emitDiagnostic("runtime_error", ev.message || "Uncaught Mod error", {
+      source: formatLocation(ev.filename, ev.lineno, ev.colno),
+      detail: stack,
+      fatal: true,
+    });
   });
   window.addEventListener("unhandledrejection", (ev) => {
     const reason = ev.reason;
-    post({ type: "error", message: String(reason && reason.message ? reason.message : reason || "Unhandled rejection") });
+    const message = reason && reason.message ? reason.message : (reason || "Unhandled rejection");
+    const stack = reason && typeof reason.stack === "string" ? reason.stack : undefined;
+    emitDiagnostic("unhandled_rejection", message, {
+      detail: stack,
+      fatal: true,
+    });
   });
+  document.addEventListener("securitypolicyviolation", (ev) => {
+    const directive = ev.effectiveDirective || ev.violatedDirective || "csp";
+    const blocked = cleanSourcePath(ev.blockedURI || "inline");
+    emitDiagnostic("csp_violation", "CSP blocked " + directive + " (" + blocked + ")", {
+      source: formatLocation(ev.sourceFile, ev.lineNumber, ev.columnNumber),
+      detail: "violatedDirective=" + (ev.violatedDirective || directive) + "; blockedURI=" + blocked,
+      fatal: false,
+    });
+  });
+
+  if (typeof console !== "undefined" && typeof console.error === "function") {
+    const origConsoleError = console.error.bind(console);
+    let consoleErrCount = 0;
+    console.error = (...args) => {
+      origConsoleError(...args);
+      if (consoleErrCount >= 20) return;
+      consoleErrCount += 1;
+      const text = args
+        .map((a) => {
+          if (a instanceof Error) return a.message || String(a);
+          if (typeof a === "string") return a;
+          try { return JSON.stringify(a); } catch { return String(a); }
+        })
+        .join(" ");
+      if (text.trim()) {
+        emitDiagnostic("console_error", text, { fatal: false });
+      }
+    };
+  }
 
   window.pie = Object.freeze({
     version: VERSION,
@@ -231,11 +303,13 @@ export const PIE_MOD_SDK_SOURCE = `(() => {
     onTheme: (cb) => { themeListeners.add(cb); return () => themeListeners.delete(cb); },
     run: (command, args) => request("run", { command, args: args || {} }),
     setShared: (key, value) => request("shared.set", { key, value }),
+    listFiles: (path) => request("fs.list", path ? { path } : {}),
     readFile: (path) => request("fs.read", { path }),
     writeFile: (path, content, expectedRevision) => request("fs.write", { path, content, expectedRevision }),
     getMediaUrl: (path) => request("media.ticket", { path }).then((r) => r.url),
     getMediaTicket: (path) => request("media.ticket", { path }),
     invokeAction: (action, args) => request("action.invoke", { action, args: args || {} }),
+    reportError: (message, detail) => emitDiagnostic("runtime_error", message, { detail, fatal: false }),
   });
 
   if (document.readyState === "loading") {

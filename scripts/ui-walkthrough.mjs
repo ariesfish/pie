@@ -134,6 +134,7 @@ async function main() {
 		await runComposableUiEvidence(appUrl, workspace);
 		await runWorkbenchHardeningEvidence(scratch, workspace, agentDir);
 		await runPiGovernanceEvidence(scratch);
+		await runAuthoringStudioEvidence(scratch, agentDir);
 	} catch (error) {
 		results.push(`CRASH ${String(error?.stack || error)}`);
 		process.exitCode = 1;
@@ -1502,6 +1503,350 @@ async function runPiGovernanceEvidence(scratch) {
 			"G3 Composer pastes PNG thumbnail, autocompletes @ workspace file on Enter without sending, and hints on non-image drop",
 			mentionShowsHello && draftAfterEnter === "inspect @src/hello.ts " && nonImageToast,
 			`mention=${mentionShowsHello} draft=${JSON.stringify(draftAfterEnter)} nonImgToast=${nonImageToast}`,
+		);
+	} finally {
+		wire.ws.close();
+		await browser.close();
+	}
+}
+
+/**
+ * feature-mod-authoring-studio/T-001..T-005 end-to-end browser verification:
+ *   A1 Mod runtime diagnostics closed-loop (CSP + Bridge + fatal crash -> Settings UI + daemon feed + disk mirror + clear)
+ *   A2 In-app Mod & Layout scaffolding -> Edit in FilesPanel deep-link
+ *   A3 Clip Studio dark-canvas showcase (HTML5 Canvas timeline scrubbing, extension install + marker/trim persistence, DESIGN.md host chrome contrast)
+ *   A4 Compact companion guard when clip-studio is active workspace layout
+ */
+async function runAuthoringStudioEvidence(scratch, agentDir) {
+	const { chromium } = loadPlaywright();
+	const browser = await chromium.launch({ channel: "chrome", headless: true });
+	const wire = new WirePeer(`ws://127.0.0.1:${DAEMON_PORT}`, TOKEN);
+	try {
+		await wire.open;
+		await sleep(200);
+
+		const studioWs = join(scratch, "studio-ws");
+		mkdirSync(join(studioWs, ".pi", "extensions"), { recursive: true });
+		mkdirSync(join(studioWs, ".pi", "pie", "layouts"), { recursive: true });
+		mkdirSync(join(studioWs, ".pi", "pie", "mods", "buggy-mod"), { recursive: true });
+
+		// Small test extension for triggering a blocking HostSystemOverlay dialog over clip-studio.
+		writeFileSync(
+			join(studioWs, ".pi", "extensions", "studio-probe.js"),
+			`export default function (pi) {
+  pi.registerTool({
+    name: "studio_confirm_overlay",
+    label: "Studio Confirm Overlay",
+    description: "Opens a blocking confirm dialog to verify host contrast over dark layouts",
+    parameters: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    async execute(_id, _params, _signal, _onUpdate, ctx) {
+      const ok = await ctx.ui.confirm("Export Clip Cut-List", "Confirm host dialog contrast over dark Clip Studio canvas?");
+      return { content: [{ type: "text", text: ok ? "confirmed" : "cancelled" }], details: { ok } };
+    },
+  });
+}\n`,
+			"utf8",
+		);
+
+		// Buggy project Mod exercising CSP violation, denied Bridge call, and user-triggered fatal crash.
+		writeFileSync(
+			join(studioWs, ".pi", "pie", "mods", "buggy-mod", "mod.json"),
+			JSON.stringify({
+				id: "buggy-mod",
+				name: "Buggy Probe Mod",
+				entry: "index.html",
+				permissions: [],
+				networkAllowlist: [],
+			}),
+			"utf8",
+		);
+		writeFileSync(
+			join(studioWs, ".pi", "pie", "mods", "buggy-mod", "index.html"),
+			`<!doctype html>
+<html>
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:16px;font-family:system-ui;">
+  <h2 id="buggy-title">Buggy Probe</h2>
+  <button id="trigger-nonfatal" type="button">Trigger CSP & Bridge</button>
+  <button id="trigger-crash" type="button">Trigger Fatal Crash</button>
+  <div id="probe-status">ready</div>
+  <script src="/pie-mod-sdk.js" crossorigin="anonymous"></script>
+  <script src="./app.js" crossorigin="anonymous"></script>
+</body>
+</html>`,
+			"utf8",
+		);
+		writeFileSync(
+			join(studioWs, ".pi", "pie", "mods", "buggy-mod", "app.js"),
+			`(() => {
+  const statusEl = document.getElementById("probe-status");
+  document.getElementById("trigger-nonfatal").addEventListener("click", async () => {
+    fetch("https://blocked.example/csp-probe").catch(() => {});
+    try {
+      await window.pie.writeFile("blocked.txt", "denied");
+    } catch (e) {
+      statusEl.textContent = "bridge:" + (e && e.message ? e.message : String(e));
+    }
+  });
+  document.getElementById("trigger-crash").addEventListener("click", () => {
+    setTimeout(() => {
+      throw new Error("ReferenceError: boom-from-buggy-mod");
+    }, 0);
+  });
+})();`,
+			"utf8",
+		);
+		writeFileSync(
+			join(studioWs, ".pi", "pie", "layouts", "buggy-desk.json"),
+			JSON.stringify({
+				version: 1,
+				id: "buggy-desk",
+				name: "Buggy Desk",
+				root: {
+					type: "column",
+					id: "root",
+					children: [
+						{ type: "block", id: "workspace_header", content: { builtin: "workspace_header" } },
+						{
+							type: "row",
+							id: "buggy_body",
+							size: { weight: 1 },
+							children: [
+								{ type: "block", id: "buggy_slot", size: { weight: 1 }, content: { mod: "buggy-mod" } },
+								{ type: "block", id: "buggy_chat", size: { px: 340 }, content: { builtin: "session" } },
+							],
+						},
+					],
+				},
+			}),
+			"utf8",
+		);
+
+		const studioUrl = `http://127.0.0.1:${STATIC_PORT}/?url=${encodeURIComponent(`ws://127.0.0.1:${DAEMON_PORT}`)}&token=${TOKEN}&workspace=${encodeURIComponent(studioWs)}`;
+		const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+		await page.goto(studioUrl, { waitUntil: "networkidle" });
+		await sleep(2000);
+
+		// Trust studio-ws and open a session.
+		await page.getByTestId("project-trust-confirm").waitFor({ state: "visible", timeout: 8000 });
+		await page.getByTestId("project-trust-confirm").click();
+		await sleep(900);
+
+		await page.getByLabel("New session", { exact: false }).first().click();
+		await sleep(400);
+		await page.getByText("Start session", { exact: true }).first().click();
+		await sleep(1600);
+
+		const listed = await wire.request("session.list", { workspaceId: studioWs });
+		const sessId = listed.sessions.find((s) => s.open)?.sessionId;
+		if (!sessId) throw new Error("expected open session in studio-ws");
+
+		// --- A1: Mod Runtime Diagnostics Closed-Loop ---
+		await page.getByTestId("layout-switcher-trigger").click();
+		await sleep(250);
+		await page.getByTestId("layout-menu-item-buggy-desk").click();
+		await sleep(1200);
+
+		const buggyFrame = page.frameLocator('iframe[data-mod-id="buggy-mod"]');
+		await buggyFrame.locator("#trigger-nonfatal").waitFor({ state: "visible", timeout: 8000 });
+		await buggyFrame.locator("#trigger-nonfatal").click();
+		await sleep(700);
+		const stillMountedAfterNonFatal =
+			(await page.getByTestId("mod-error-buggy_slot").count()) === 0 &&
+			(await buggyFrame.locator("#probe-status").textContent())?.includes("permission_denied:write_fs");
+
+		// Now trigger fatal crash -> ModFrame isolates slot with Ask Pi button.
+		await buggyFrame.locator("#trigger-crash").click();
+		await page.getByTestId("mod-error-buggy_slot").waitFor({ state: "visible", timeout: 6000 });
+		const hasAskPiInSlot = await page.getByTestId("mod-ask-pi-buggy_slot").isVisible().catch(() => false);
+		await sleep(500);
+
+		const diagFeed = await wire.request("ui.diagnostics.list", { workspaceId: studioWs, modId: "buggy-mod" });
+		const kinds = new Set((diagFeed.runtimeErrors || []).map((d) => d.kind));
+		const runtimeHasRealMsg = (diagFeed.runtimeErrors || []).some(
+			(d) => d.kind === "runtime_error" && String(d.message).includes("boom-from-buggy-mod"),
+		);
+		const runtimeSnapExists = existsSync(join(agentDir, "pie", "runtime-diagnostics.json"));
+		const modRuntimeLogExists = existsSync(join(studioWs, ".pi", "pie", "mods", "buggy-mod", "mod.runtime.log"));
+
+		// Open Settings -> Extensions directly via Layout Switcher -> Manage layouts & Mods.
+		await page.getByTestId("layout-switcher-trigger").click();
+		await sleep(250);
+		await page.getByTestId("layout-menu-manage").click();
+		await sleep(1100);
+		const settingsRuntimeBox = await page.getByTestId("settings-runtime-diagnostics").isVisible().catch(() => false);
+		const settingsAskFix = await page.getByTestId("settings-ask-pi-fix-0").isVisible().catch(() => false);
+		await page.getByTestId("settings-runtime-diagnostics").scrollIntoViewIfNeeded().catch(() => {});
+		await sleep(200);
+		await shot(page, "30-mod-runtime-diagnostics");
+
+		await page.getByTestId("settings-clear-diagnostics").click();
+		await sleep(600);
+		const afterClear = await wire.request("ui.diagnostics.list", { workspaceId: studioWs, modId: "buggy-mod" });
+		const clearedOk = (afterClear.runtimeErrors || []).length === 0;
+
+		check(
+			"A1 Mod runtime diagnostics loop captures CSP/Bridge/fatal errors -> daemon feed + disk log + Settings UI + clear",
+			Boolean(stillMountedAfterNonFatal) &&
+				hasAskPiInSlot &&
+				kinds.has("bridge_error") &&
+				kinds.has("runtime_error") &&
+				runtimeHasRealMsg &&
+				kinds.has("csp_violation") &&
+				runtimeSnapExists &&
+				modRuntimeLogExists &&
+				settingsRuntimeBox &&
+				settingsAskFix &&
+				clearedOk,
+			`nonFatalAlive=${stillMountedAfterNonFatal} askSlot=${hasAskPiInSlot} kinds=${[...kinds].join(",")} realMsg=${runtimeHasRealMsg} snap=${runtimeSnapExists} modLog=${modRuntimeLogExists} ui=${settingsRuntimeBox} clear=${clearedOk}`,
+		);
+
+		// --- A2: In-app Mod & Layout Scaffolding + Edit in FilesPanel ---
+		await page.getByTestId("settings-new-mod-btn").scrollIntoViewIfNeeded().catch(() => {});
+		await page.getByTestId("settings-new-mod-btn").click();
+		await sleep(200);
+		await page.getByTestId("settings-new-mod-input").fill("spark-mod");
+		await page.getByTestId("settings-new-mod-confirm").click();
+		await sleep(900);
+
+		await page.getByTestId("settings-new-layout-btn").scrollIntoViewIfNeeded().catch(() => {});
+		await page.getByTestId("settings-new-layout-btn").click();
+		await sleep(200);
+		await page.getByTestId("settings-new-layout-input").fill("spark-studio");
+		const modOpt = page.getByTestId("settings-layout-mod-opt-spark-mod");
+		if (await modOpt.isVisible().catch(() => false)) {
+			await modOpt.click();
+		}
+		await page.getByTestId("settings-new-layout-confirm").click();
+		await sleep(900);
+
+		const editModBtn = page.getByTestId("settings-edit-mod-spark-mod");
+		await editModBtn.scrollIntoViewIfNeeded().catch(() => {});
+		const hasEditModBtn = await editModBtn.isVisible().catch(() => false);
+		await editModBtn.click();
+		await sleep(1200);
+
+		const openedInFiles = await page
+			.getByText(".pi/pie/mods/spark-mod/index.html", { exact: false })
+			.first()
+			.isVisible()
+			.catch(() => false);
+		const editorShowsScaffold = await page
+			.getByText("--pie-surface-0", { exact: false })
+			.first()
+			.isVisible()
+			.catch(() => false);
+		const diskHasSdk = readFileSync(
+			join(studioWs, ".pi", "pie", "mods", "spark-mod", "index.html"),
+			"utf8",
+		).includes("/pie-mod-sdk.js");
+		await shot(page, "31-mod-scaffold-edit");
+
+		check(
+			"A2 In-app Mod & Layout scaffolding creates valid project files and Edit deep-links into FilesPanel",
+			hasEditModBtn && openedInFiles && editorShowsScaffold && diskHasSdk,
+			`editBtn=${hasEditModBtn} openedPath=${openedInFiles} editorText=${editorShowsScaffold} diskSdk=${diskHasSdk}`,
+		);
+
+		// --- A3: Clip Studio Dark-Canvas Showcase & Host Contrast ---
+		await page.getByTestId("layout-switcher-trigger").click();
+		await sleep(250);
+		await page.getByTestId("layout-menu-item-clip-studio").click();
+		await sleep(1500);
+
+		const clipFrame = page.frameLocator('iframe[data-mod-id="clip-timeline"]');
+		await clipFrame.locator("#timeline-canvas").waitFor({ state: "visible", timeout: 10000 });
+		await sleep(500);
+
+		const clipThemeProbe = await clipFrame.locator("body").evaluate(() => {
+			const s = getComputedStyle(document.documentElement);
+			const canvas = document.getElementById("timeline-canvas");
+			const ctx = canvas.getContext("2d");
+			const data = ctx.getImageData(0, 0, Math.min(200, canvas.width), Math.min(80, canvas.height)).data;
+			const colors = new Set();
+			for (let i = 0; i < data.length; i += 40) {
+				colors.add(`${data[i]},${data[i + 1]},${data[i + 2]}`);
+			}
+			return {
+				surface0: s.getPropertyValue("--pie-surface-0").trim().toLowerCase(),
+				onAccent: s.getPropertyValue("--pie-on-accent").trim().toLowerCase(),
+				canvasW: canvas.width,
+				canvasH: canvas.height,
+				distinctColors: colors.size,
+			};
+		});
+
+		// Enable clip-studio persistence extension right from inside the Mod, add marker, scrub canvas, set In trim.
+		const enableBtn = clipFrame.locator("#enable-ext-btn");
+		if (await enableBtn.isVisible().catch(() => false)) {
+			await enableBtn.click();
+			await clipFrame.locator('#studio-root[data-ext-synced="true"]').waitFor({ state: "attached", timeout: 10000 });
+		}
+		const syncedBadge = (await clipFrame.locator("#studio-root").getAttribute("data-ext-synced")) === "true" ? "synced" : "preview";
+
+		// Scrub timeline canvas to ~35% width
+		const canvasBox = await clipFrame.locator("#timeline-canvas").boundingBox();
+		if (canvasBox) {
+			await page.mouse.move(canvasBox.x + canvasBox.width * 0.35, canvasBox.y + canvasBox.height * 0.5);
+			await page.mouse.down();
+			await page.mouse.move(canvasBox.x + canvasBox.width * 0.42, canvasBox.y + canvasBox.height * 0.5);
+			await page.mouse.up();
+			await sleep(300);
+		}
+		await clipFrame.locator("#marker-input").fill("Walkthrough cut");
+		await clipFrame.locator("#add-marker-btn").click();
+		await sleep(600);
+		await clipFrame.locator("#set-in-btn").click();
+		await sleep(600);
+
+		const clipProjectPath = join(studioWs, ".pi", "clip-project.json");
+		const persistedCut =
+			existsSync(clipProjectPath) && readFileSync(clipProjectPath, "utf8").includes("Walkthrough cut");
+
+		// Verify host session panel preserves crisp DESIGN.md light surface against dark Clip Studio canvas.
+		const sessionBg = await page.getByTestId("builtin-session-host").evaluate((el) => {
+			return getComputedStyle(el).backgroundColor;
+		});
+		await shot(page, "32-clip-studio-desktop");
+
+		// Trigger blocking HostSystemOverlay confirm dialog over dark Clip Studio canvas to verify contrast.
+		const overlayPromise = wire.request("ext.action.invoke", {
+			sessionId: sessId,
+			action: "studio_confirm_overlay",
+			args: {},
+		});
+		await page.getByTestId("ext-dialog-modal").waitFor({ state: "visible", timeout: 8000 });
+		const dialogCardBg = await page.getByTestId("ext-dialog-modal").evaluate((el) => {
+			const card = el.firstElementChild;
+			return card ? getComputedStyle(card).backgroundColor : "";
+		});
+		await shot(page, "33-clip-studio-host-contrast");
+		await page.getByTestId("ext-dialog-confirm-btn").click();
+		const overlayRes = await overlayPromise;
+
+		check(
+			"A3 Clip Studio renders dark-canvas HTML5 Canvas timeline, persists markers/trim, and keeps DESIGN.md light host chrome contrast",
+			clipThemeProbe.surface0 === "#111318" &&
+				clipThemeProbe.onAccent === "#14161a" &&
+				clipThemeProbe.canvasW > 200 &&
+				clipThemeProbe.distinctColors >= 3 &&
+				syncedBadge === "synced" &&
+				persistedCut &&
+				sessionBg === "rgb(255, 255, 255)" &&
+				dialogCardBg === "rgb(255, 255, 255)" &&
+				Boolean(overlayRes?.details?.ok),
+			`surface0=${clipThemeProbe.surface0} onAccent=${clipThemeProbe.onAccent} canvas=${clipThemeProbe.canvasW}x${clipThemeProbe.canvasH} colors=${clipThemeProbe.distinctColors} synced=${syncedBadge} persisted=${persistedCut} sessionBg=${sessionBg} dialogBg=${dialogCardBg}`,
+		);
+
+		// --- A4: Compact companion guard when clip-studio is active ---
+		await page.setViewportSize({ width: 390, height: 844 });
+		await sleep(600);
+		const compactNoClipIframe = (await page.locator('iframe[data-mod-id="clip-timeline"]').count()) === 0;
+		check(
+			"A4 Compact viewport keeps companion view without mounting clip-timeline desktop Mod",
+			compactNoClipIframe,
+			`clipIframeCount=${await page.locator('iframe[data-mod-id="clip-timeline"]').count()}`,
 		);
 	} finally {
 		wire.ws.close();

@@ -1,0 +1,8 @@
+{
+  "id": "clip-timeline",
+  "name": "Clip Studio Timeline",
+  "entry": "index.html",
+  "version": "0.1.0",
+  "permissions": ["media", "actions"],
+  "networkAllowlist": []
+}

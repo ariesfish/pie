@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n/i18next";
 import { ModFrame } from "./mod-frame";
@@ -112,5 +112,104 @@ describe("ModFrame sandbox, drag mask, and fault isolation", () => {
 		});
 		expect(screen.getByTestId("mod-error-todos_pane")).toBeTruthy();
 		expect(screen.getByText(/boom in mod/)).toBeTruthy();
+	});
+
+	it("reports non-fatal CSP and Bridge rejections without tearing down iframe, and wires Ask Pi on fatal crash", async () => {
+		const conn = useConnectionStore.getState().conn as unknown as {
+			request: ReturnType<typeof vi.fn>;
+		};
+		useConnectionStore.setState({ sessionId: "sess-1", pendingEditorText: null });
+
+		render(<ModFrame modId="todos" nodeId="todos_pane" />);
+		const iframe = await waitFor(() => {
+			const el = document.querySelector('iframe[data-mod-id="todos"]') as HTMLIFrameElement | null;
+			expect(el).toBeTruthy();
+			return el!;
+		});
+
+		// Non-fatal CSP violation keeps iframe mounted and reports to daemon.
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: iframe.contentWindow,
+					data: {
+						channel: "pie-mod",
+						v: 1,
+						type: "diagnostic",
+						kind: "csp_violation",
+						message: "CSP blocked connect-src (https://blocked.example)",
+						source: "app.js:12:4",
+						fatal: false,
+					},
+				}),
+			);
+		});
+		expect(screen.queryByTestId("mod-error-todos_pane")).toBeNull();
+		await waitFor(() => {
+			expect(conn.request).toHaveBeenCalledWith(
+				"ui.diagnostics.report",
+				expect.objectContaining({
+					modId: "todos",
+					kind: "csp_violation",
+					fatal: false,
+					source: "app.js:12:4",
+				}),
+			);
+		});
+
+		// Denied Bridge request (write_fs not permitted) reports non-fatal bridge_error without leaking file content.
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: iframe.contentWindow,
+					data: {
+						channel: "pie-mod",
+						v: 1,
+						type: "request",
+						id: "req-1",
+						method: "fs.write",
+						args: { path: "notes.md", content: "SUPER_SECRET_CONTENT" },
+					},
+				}),
+			);
+		});
+		await waitFor(() => {
+			expect(conn.request).toHaveBeenCalledWith(
+				"ui.diagnostics.report",
+				expect.objectContaining({
+					modId: "todos",
+					kind: "bridge_error",
+					message: "fs.write: permission_denied:write_fs",
+					detail: "method=fs.write path=notes.md",
+					fatal: false,
+				}),
+			);
+		});
+		const callsJson = JSON.stringify(conn.request.mock.calls);
+		expect(callsJson).not.toContain("SUPER_SECRET_CONTENT");
+
+		// Fatal runtime error shows isolated error card with Ask Pi to fix button that prefills Composer.
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: iframe.contentWindow,
+					data: {
+						channel: "pie-mod",
+						v: 1,
+						type: "diagnostic",
+						kind: "runtime_error",
+						message: "ReferenceError: timeline is not defined",
+						source: "app.js:42:9",
+						fatal: true,
+					},
+				}),
+			);
+		});
+		expect(screen.getByTestId("mod-error-todos_pane")).toBeTruthy();
+		const askBtn = screen.getByTestId("mod-ask-pi-todos_pane");
+		fireEvent.click(askBtn);
+		const prefill = useConnectionStore.getState().pendingEditorText;
+		expect(prefill?.text).toContain('Pie Mod "todos"');
+		expect(prefill?.text).toContain("ReferenceError: timeline is not defined");
 	});
 });

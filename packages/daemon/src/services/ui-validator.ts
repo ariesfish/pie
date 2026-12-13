@@ -30,9 +30,60 @@ export interface UiCheckResult {
 	warnings: string[];
 }
 
+function hexLuminance(hex: string): number | null {
+	const raw = hex.trim();
+	if (!raw.startsWith("#")) return null;
+	const body = raw.slice(1);
+	let r: number;
+	let g: number;
+	let b: number;
+	if (body.length === 3 && /^[0-9a-fA-F]{3}$/.test(body)) {
+		r = Number.parseInt(body[0]! + body[0]!, 16) / 255;
+		g = Number.parseInt(body[1]! + body[1]!, 16) / 255;
+		b = Number.parseInt(body[2]! + body[2]!, 16) / 255;
+	} else if (body.length === 6 && /^[0-9a-fA-F]{6}$/.test(body)) {
+		r = Number.parseInt(body.slice(0, 2), 16) / 255;
+		g = Number.parseInt(body.slice(2, 4), 16) / 255;
+		b = Number.parseInt(body.slice(4, 6), 16) / 255;
+	} else {
+		return null;
+	}
+	const toLinear = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+	return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+function contrastRatioHex(a: string, b: string): number | null {
+	const la = hexLuminance(a);
+	const lb = hexLuminance(b);
+	if (la === null || lb === null) return null;
+	const hi = Math.max(la, lb);
+	const lo = Math.min(la, lb);
+	return (hi + 0.05) / (lo + 0.05);
+}
+
 function isInside(rootReal: string, candidateReal: string): boolean {
 	const rel = relative(rootReal, candidateReal);
 	return rel !== "" && !rel.startsWith("..") && !rel.startsWith(sep);
+}
+
+function checkAppearanceContrast(layout: DesktopLayoutDocument, warnings: string[]): void {
+	const app = layout.appearance;
+	if (!app) return;
+	const bg = app.surface0 ?? "#FFFFFF";
+	const fg = app.foreground ?? "#14161A";
+	const muted = app.foregroundMuted ?? "#4B5361";
+	const fgRatio = contrastRatioHex(fg, bg);
+	if (fgRatio !== null && fgRatio < 4.5) {
+		warnings.push(
+			`appearance.foreground (${fg}) on appearance.surface0 (${bg}) has low contrast ${fgRatio.toFixed(2)}:1 (recommended >= 4.5:1)`,
+		);
+	}
+	const mutedRatio = contrastRatioHex(muted, bg);
+	if (mutedRatio !== null && mutedRatio < 4.5) {
+		warnings.push(
+			`appearance.foregroundMuted (${muted}) on appearance.surface0 (${bg}) has low contrast ${mutedRatio.toFixed(2)}:1 (recommended >= 4.5:1)`,
+		);
+	}
 }
 
 function checkEsmSyntax(src: string, rel: string, errors: string[]): void {
@@ -226,9 +277,9 @@ function validateLayoutFile(filePath: string, opts?: UiCheckOptions): UiCheckRes
 		);
 	}
 
-	// Cross-check referenced `{ mod }` ids when resolution context is known
-	// (explicit --workspace/--agent-dir or standard `layouts/` sibling tree).
+	// Cross-check referenced `{ mod }` ids and appearance contrast.
 	if (check.ok) {
+		checkAppearanceContrast(check.layout, warnings);
 		const referencedMods = collectLayoutModIds(check.layout);
 		const hasResolutionContext =
 			Boolean(opts?.workspaceDir) ||

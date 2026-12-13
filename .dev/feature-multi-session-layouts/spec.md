@@ -1,7 +1,7 @@
 # Spec — Multi-Session Concurrent Layouts (`feature-multi-session-layouts`)
 
 - **Feature slug**: `feature-multi-session-layouts`
-- **Status**: Proposed (awaiting owner sign-off to start `T-001`..`T-005`)
+- **Status**: Closed (all tickets `T-001`..`T-005` implemented, verified, and signed off by owner on 2026-12-13)
 - **Depends on**: `ADR-0009`, `feature-workbench-hardening`, `feature-pi-native-governance`, `feature-mod-authoring-studio`
 - **Visual & quality contracts**: `DESIGN.md` v1.8, `docs/CONSTRAINTS.md` (C1–C8, D1–D7)
 

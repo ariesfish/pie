@@ -1,6 +1,6 @@
 # Todo — Multi-Session Concurrent Layouts
 
-Triage: T-001..T-004 `(done)`; T-005 `(ready-for-human)` awaiting owner HITL visual sign-off.
+Triage: all tickets T-001..T-005 are `(done)` with owner sign-off.
 Feature namespace: `feature-multi-session-layouts/T-001` … `T-005`.
 
 ## T-001 (done)
@@ -34,9 +34,9 @@ Feature namespace: `feature-multi-session-layouts/T-001` … `T-005`.
 - [x] Update `ui-docs-generator.ts` (`AGENTS.md` + `pie-mod.d.ts`)
 - [x] Unit tests (`mod-bridge.test.ts`, `settings-workbench.test.tsx`, `ui-authoring.test.ts`) + `npm run ui:check` + `npm run typecheck`
 
-## T-005 (ready-for-human)
+## T-005 (done)
 - [x] Extend `scripts/pie-smoke.mts` with concurrent dual-session attach/routing & `dual-session` layout/template checks
 - [x] Extend `scripts/ui-walkthrough.mjs` with `M1`–`M4` assertions (63 total) and capture screenshots to `.dev/audit/evidence/feature-multi-session-layouts/`
 - [x] Run full `npm run typecheck`, `npx vitest run`, `npm run ui:check`, `npm run smoke`, `npm run ui-walkthrough`
 - [x] Rebuild Electron `Pie.app` and verify `npm run pack:smoke -w @pie/desktop` (`PIE_SMOKE=1` + `PIE_SMOKE_UI=1`)
-- [ ] Owner HITL visual & ergonomic sign-off on captured screenshots
+- [x] Owner HITL visual & ergonomic sign-off on captured screenshots (approved 2026-12-13)

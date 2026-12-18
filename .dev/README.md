@@ -33,7 +33,8 @@ pi-dev-mode 约定：`.dev/` 是 agent 的工作区，不是产品源码。目�
 - **`README.md` 与 `feature-*` 入库**：需求契约（`spec.md`）、切片图（`plan.md`）、检查单（`todo.md`）随 git 走，便于跨设备续跑与同仓评审。
 - **`lifecycle/`、`audit/`、`inbox/` 不入库**：本地门控账本、临时证据截图、过程台账属于易变/大体积临时产物，不污染提交历史。
 
-当前 feature：`feature-mod-authoring-studio/`（AI Mod 创作闭环、运行时诊断与 Clip Studio 样板，`T-001` ~ `T-005`）；已完成前置 feature：`feature-pi-native-governance/`（`T-001` ~ `T-005`）、`feature-workbench-hardening/`（`T-001` ~ `T-005`）、`feature-composable-ui/`（`T-001` ~ `T-007`）。
+当前特性：**`feature-web-agentic-v2/`**（独立原生 Web 客户端 `@pie/web` + Agentic v2.0）：规格在本目录 `spec.md`，工单权威源迁至 GitHub Issues（`feature:web-agentic-v2`，`#1` Parent + `#2`..`#7` 子工单 `[web-agentic-v2/T-001..T-006]`）。
+历史本地存档：`feature-mod-authoring-studio/`、`feature-pi-native-governance/`、`feature-workbench-hardening/`、`feature-composable-ui/`、`feature-ui-redesign/`、`feature-archive/`。
 
 ## 常用命令
 

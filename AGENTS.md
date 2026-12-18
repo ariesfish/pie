@@ -38,15 +38,16 @@ docs/               架构、ADR、术语、agent 配置、设计
 
 ### Issue tracker
 
-feature-first 文件 tracker：`/.dev/feature-<slug>/` 下 `spec.md` + `plan.md` +
-`todo.md`（+ 可选 `tickets/`）；T-id 在各自 feature 目录内从 `T-001` 起唯一递增，
-跨需求引用写作 `<slug>/T-XXX`。见 `docs/agents/issue-tracker.md`。
+工单唯一权威源为 **GitHub Issues**（`gh` CLI）：父需求标题写作
+`[<short-slug>] <Feature title>`，子工单标题写作 `[<short-slug>/T-XXX] <Summary>`，
+配合 `feature:<short-slug>` 与五角色 triage labels，子工单挂为父需求 sub-issues。
+需求规格保留在 `.dev/feature-<slug>/spec.md`。见 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 
-五角色词汇原样使用（`needs-triage` / `needs-info` / `ready-for-agent` /
-`ready-for-human` / `wontfix`），以 `todo.md` 标题行括号标记表达。
-见 `docs/agents/triage-labels.md`。
+五角色词汇原样作为 GitHub Issue labels 使用（`needs-triage` / `needs-info` /
+`ready-for-agent` / `ready-for-human` / `wontfix`），配合 `feature:<short-slug>`
+区分不同特性。见 `docs/agents/triage-labels.md`。
 
 ### Domain docs
 
@@ -56,11 +57,11 @@ feature-first 文件 tracker：`/.dev/feature-<slug>/` 下 `spec.md` + `plan.md`
 
 ## 工作流
 
-- **spec**：`.dev/feature-<slug>/spec.md`，与票、票图同目录；不再有根 `spec/`。
-- **tickets**：写进同一 feature 的 `plan.md`，勾选写进 `todo.md`。
+- **spec**：`.dev/feature-<slug>/spec.md`（随 git 跟踪）；不再有根 `spec/`。
+- **tickets**：发布到 GitHub Issues（`[<short-slug>/T-XXX]` + `feature:<short-slug>` + sub-issues）。
 - **账本**：`.dev/lifecycle/`（gate.sh，ignored，本地过程账本）。开票/关门/裁决按
-  `.dev/README.md` 的命令执行，item id 用 `<slug>/T-XXX`；台账行落
-  `.dev/audit/<slug>-T-XXX.tsv`（ignored）。
+  `.dev/README.md` 的命令执行，item id 用 `feature-<short-slug>/T-XXX`；台账行落
+  `.dev/audit/feature-<short-slug>-T-XXX.tsv`（ignored）。
 - **证据**：`.dev/audit/evidence/<run>/`（ignored）；结论里引用可复跑的路径，
   不贴大段日志。
 - **设计**：任何 UI 改动先读根 `DESIGN.md`；参考图与方案预览在 `docs/design/`。
@@ -72,12 +73,12 @@ feature-first 文件 tracker：`/.dev/feature-<slug>/` 下 `spec.md` + `plan.md`
 
 这些是与 pi-dev-mode 默认约定的刻意差异，改之前先改这里：
 
-1. **tracker 用 `.dev/feature-<slug>/` 而非 GitHub Issues**：远端虽是 GitHub，
-   但工单历史、验收证据和代码同仓评审更有价值；`docs/agents/issue-tracker.md`
-   负责让技能找到它。根 `SPEC.md` + `spec/` + `tasks/` 已于 2026-10 迁入该布局。
-2. **`.dev/` 只跟踪需求文档**：`README.md` 与 `feature-*`（spec / plan / todo /
-   tickets）随 git 跟踪；`lifecycle/`、`audit/`、`inbox/` 等本地临时账本与证据
-   不入库。历史已存在 `.dev/lifecycle/items/T-011..T-048` 与 `.dev/audit/T-*.tsv`
-   保持本地只读兼容，新特性均使用 `<slug>/T-XXX` 命名空间。
+1. **工单切回 GitHub Issues，规格保留在 `.dev/feature-<slug>/spec.md`**：
+   2026-12 起新特性工单统一用 GitHub Issues（`[<short-slug>/T-XXX]` + `feature:<short-slug>`
+   + sub-issues）作为单一权威源，避免跨特性重号与双源漂移；历史本地目录
+   `.dev/feature-composable-ui/`、`.dev/feature-ui-redesign/`、`.dev/feature-archive/`
+   保持只读存档。
+2. **`.dev/` 只跟踪需求文档**：`README.md` 与 `feature-*` 随 git 跟踪；`lifecycle/`、
+   `audit/`、`inbox/` 等本地临时账本与证据不入库。
 3. **术语文件在 `docs/GLOSSARY.md`**（旧路径根 `GLOSSARY.md` 已迁移）；
    ADR 继续放 `docs/adr/`。

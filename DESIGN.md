@@ -1,57 +1,81 @@
 ---
-version: 1.8
+version: 2.0
 name: Pie design system
-description: 近白纸上的工程工具：墨字、墨色强调、1px 细线 + 表面阶梯做深度；界面退到会话后面，强调只给操作与焦点，彩色只留给语义状态。
+description: 面向多主题 Agentic Cockpit 驾驶舱的工程工具视觉体系：桌面 Web（@pie/web）默认 Obsidian Signal 深色并支持 5 套 WCAG AA 主题热切，保留彩色语义强调与悬浮 Command-Dock；移动伴侣端（@pie/app）暂保持 v1.8 浅色墨字契约。
 resolved-from-defaults:
-  palette: light_clean        # quiet-saas 档；跨端工作台浅色为默认（沿用上一轮用户反馈）
-  typography: inter           # 系统 UI 栈；不引入需授权的字体
-  display: same_as_body       # 工具型产品不做展示字体
-  mood: professional_minimal  # quiet-saas 档
-  density: compact            # 桌面工具；compact 断点下按 density.ts 放大触控尺寸
-  exclude: [gradients, stock_photos, serif_display, second_accent_hue]
+  palette: multi_theme_dark_default   # v2.0: 5 套 WCAG AA 主题（obsidian 默认 / emerald / violet / precisionLight / warmPaper）
+  typography: inter                   # 系统 UI 栈；不引入需授权的字体
+  display: same_as_body               # 工具型产品不做展示字体
+  mood: agentic_cockpit               # 暗色驾驶舱默认 + 浅色精准/暖纸可选
+  density: compact                    # 桌面工具；移动伴侣端在 compact 断点按 density 放大触控尺寸
+  exclude: [stock_photos, serif_display, arbitrary_unverified_hex]
 colors:
-  background: "#FFFFFF"
-  surface: "#F6F7F9"
-  surface-raised: "#EEF0F4"
-  text-primary: "#14161A"
-  text-secondary: "#4B5361"
-  text-tertiary: "#5D6678"
-  accent: "#14161A"
-  hairline: "#E4E7EC"
-  hairline-strong: "#D0D5DD"
-  on-accent: "#FFFFFF"
+  # Default theme (v2.0 Web): Obsidian Signal (dark, WCAG AA >= 4.76)
+  background: "#0B0E14"
+  surface: "#10141D"
+  surface-raised: "#171C28"
+  surface-strong: "#202736"
+  surface-code: "#0E121A"
+  text-primary: "#EDF2F7"
+  text-secondary: "#A0ACC2"
+  text-tertiary: "#8593AC"
+  accent: "#38BDF8"
+  hairline: "#1E2534"
+  hairline-strong: "#2E374B"
+  on-accent: "#06131F"
 typography:
   display:
     fontFamily: "System (iOS/Android) / platform system-ui stack (web)"
-    fontSize: "20px"
+    fontSize: "22px"
     fontWeight: 600
     lineHeight: 1.3
   body:
     fontFamily: "System (iOS/Android) / platform system-ui stack (web)"
     fontSize: "15px"
     fontWeight: 400
-    lineHeight: 1.62
+    lineHeight: 1.65
   mono:
     fontFamily: "Menlo (iOS) / monospace (Android) / ui-monospace stack (web)"
     fontSize: "12.5px"
-    lineHeight: 1.7
+    lineHeight: 1.65
 ---
 
 ## Overview
 
-Pie 是给 Pi coding agent 的跨设备客户端：桌面、移动、Web。主循环是**读 agent 的输出、
-批准它的动作**，不是浏览页面。因此视觉的第一目标是让会话内容清楚，第二目标是让当前
-上下文（哪个会话、哪个 tab、哪个检查器）不用找。
+Pie 是给 Pi coding agent 的跨设备客户端：原生 Web 桌面驾驶舱（`@pie/web`，ADR-0010）、Electron 桌面与移动伴侣（`@pie/app`）。主循环是**跨工作区调度 agent 任务、读推理与工具输出、批准权限动作、按工作形态组合界面**。
 
-方向：**近白纸 + 墨字 + 墨色强调**。深度靠三档表面（canvas / sub / raise）加
-1px 细线，不靠阴影；强调是稀缺资源，只出现在主操作、运行状态、链接和焦点环上，
-而且用 ink 本身，不引入第二个色相。彩色只保留给语义状态（成功 / 警告 / 错误）和
-代码语法高亮；界面不需要靠蓝色来证明可点击。
-没有渐变、没有插画、没有装饰性色块；产品自己的 UI 是唯一的图像。
+v2.0 方向（参考 `docs/design/variants/agentic-v2.html`，ADR-0010）：
+- **桌面 Web（`@pie/web`）**：**Agentic Cockpit 多主题驾驶舱**。提供 5 套经过 WCAG AA 验算（最低三级文本对比度 ≥ 4.76:1）的主题热切，默认 **Obsidian Signal** 深色（`#0B0E14` + `#38BDF8` 信号天蓝）。界面由四档表面阶梯（`s0` / `s1` / `s2` / `s3`）+ `code` 纸面 + 1px 细线构成；主画布允许极细 24px 点阵纹理与悬浮 Command-Dock；强调色用于活跃状态点、主操作、活跃行左侧 2px 指示条与焦点环。
+- **移动伴侣（`@pie/app`）**：在独立迁入新主题前，继续严格遵循 v1.8 的**近白纸 + 墨字 + 全墨色强调**浅色契约（见下方 Legacy v1.8 兼容说明），保障既有 45 项 walkthrough 与原生浅色壳零破坏。
 
-参考来源：`docs/design/audit-2026-10.md`（现状审计）、`docs/design/variants/index.html`
-（已选方案 A）。Paseo 只提供结构参照（ADR-0005），不复制其皮肤与商标；本文件取代
-Paseo 皮肤层的唯一依据见 ADR-0007。
+## Multi-Theme Palette (v2.0 Web — 5 WCAG AA Themes)
+
+`@pie/web` 通过根元素 `data-theme="<id>"` 与 CSS 自定义属性热切换 5 套主题，并同步将当前主题色映射为 `--pie-*` 注入所有外部沙箱 Mod（ADR-0009）：
+
+| Theme ID | 显示名 | 模式 | `s0` (Canvas) | `s1` (Sub) | `s2` (Raise) | `fg` / `fg2` / `fg3` | `accent` / `on-accent` |
+|---|---|---|---|---|---|---|---|
+| `obsidian`（默认） | Obsidian Signal | dark | `#0B0E14` | `#10141D` | `#171C28` | `#EDF2F7` / `#A0ACC2` / `#8593AC` | `#38BDF8` / `#06131F` |
+| `emerald` | Carbon Emerald | dark | `#0A0F0E` | `#0F1614` | `#16201D` | `#ECF5F1` / `#9EB4AC` / `#829A91` | `#34D399` / `#041A12` |
+| `violet` | Midnight Violet | dark | `#0B0A14` | `#11101E` | `#19172B` | `#F0EEFA` / `#ABA6C9` / `#908AB5` | `#A78BFA` / `#120B29` |
+| `precisionLight` | Precision Light | light | `#FFFFFF` | `#F4F6FA` | `#EAEFF6` | `#0F172A` / `#445268` / `#536175` | `#2563EB` / `#FFFFFF` |
+| `warmPaper` | Warm Paper | light | `#FAF7F2` | `#F2EDE4` | `#E9E2D6` | `#1E1B18` / `#544D44` / `#60584D` | `#B54A25` / `#FFFDF9` |
+
+### Agentic Cockpit Layout & Surfaces (v2.0 Web)
+
+- **统一顶栏（44px）**：`π Pie` 品牌标记 + 当前工作区面包屑 & git 分支 + 实时运行状态 pill（`RUNNING · N tools`）+ 主题快切 + 布局切换（`Coding` / `Personal Assistant` / 自定义 Layout）+ `⌘K` 命令面板 + 检查器开关。
+- **左栏（236px）**：全局会话搜索（`/`）+ 多工作区与各自会话列表（活跃会话左缘 2px `accent` 竖条 + 实时状态点：running / warn-pending / idle）+ Settings / Pi 版本底栏。
+- **中央主舞台**：
+  - 36px **跨工作区标签条**：可同时打开来自不同工作区的会话/文件/变更标签 + `+` 新建入口；仅当前活跃 Tab 同步完整会话流。
+  - **Agentic Cockpit 流画布**（max-width `740px`，24px 细点阵底纹）：右对齐用户气泡（`--user-bg`）、左侧 `accent-ring` 边线 Reasoning 块、结构化工具执行卡（`--code` 纸面 + 耗时/状态 chip）、左 3px `warn` 边 Security Clearance 权限审批卡。
+  - **悬浮 Command-Dock Composer**：无通栏顶线，以 `--dock-bg` + `--shadow-float` + focus 时 `accent` 描边与 3px `accent-soft` 光环悬浮于底部；底条集成附件、模型、Thinking、Context 水位条与 Stop / ⚡Steer / Send 操作。
+  - **Agent Launchpad 空态**：工作区/分支/技能/模型状态徽章 + 22px 居中标题 + 2×2 快捷任务卡 + 悬浮 Composer。
+- **右检查器（304px，可收起/调宽）**：6 段切换（Dir / Git / Tree / Pkg / Ctx / Log），采用 10px 圆角卡片承载 Context 仪表盘、会话分支树与实时活动流。
+
+---
+
+## Legacy v1.8 Contract (`@pie/app` Mobile Companion — Light Ink)
+
+以下原 v1.8 规则继续作为 `@pie/app`（Expo 移动伴侣壳与历史稳定基线）的唯一视觉契约，直至移动端单独立项迁入 v2.0 多主题：
 
 ## Colors
 
@@ -305,6 +329,13 @@ chip 内衬这类控件内部微调，不做分栏与页面级留白。禁止 3 
 ## Iteration Guide
 
 - 本文件是设计决策记录：每次修改写清「改什么 / 为什么 / 代价」，并 bump `version`。
+- v2.0（2026-12-18，ADR-0010）：**独立原生 Web 客户端（`@pie/web`）与 Agentic Cockpit 多主题体系**。
+  采纳 `docs/design/variants/agentic-v2.html`，为桌面 Web 引入 5 套经 WCAG AA 验算的主题（默认暗色
+  Obsidian Signal + Carbon Emerald + Midnight Violet + Precision Light + Warm Paper）、44px 统一顶栏、
+  236px 多工作区侧栏、24px 细点阵画布、悬浮 Command-Dock Composer、Launchpad 空态与 304px 卡片化检查器；
+  重新启用 `Warm Paper` 作为 5 套可选主题之一（由新视觉预览草稿与 owner 明确拍板），并支持自定义 Layout
+  局部外观覆写经 `--pie-*` CSS 变量透传外部沙箱 Mod（ADR-0009）。
+  代价：`@pie/web`（v2.0 多主题）与 `@pie/app`（v1.8 浅色移动伴侣）在移动伴侣迁移前并存两套主题基线。
 - v1.8（2026-10-24，T-048）：**RN/Expo 原生原则收口**。显式锁定浅色模式
   （`userInterfaceStyle: light` + `StatusBar style="dark"`），放弃“自动深色 + 只有
   浅色 token”的混合态；补根布局 Safe area、平台字体映射（iOS `System`/`Menlo`，

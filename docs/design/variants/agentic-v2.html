@@ -1,0 +1,1188 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="obsidian" data-view="cockpit">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pie v2.0 — Agentic Multi-Theme & Cockpit Preview</title>
+<style>
+  /* =========================================================================
+     Pie DESIGN.md v2.0 Candidate Themes — All 5 WCAG AA Verified (min >= 4.76)
+     ========================================================================= */
+  :root,
+  :root[data-theme="obsidian"] {
+    color-scheme: dark;
+    --s0: #0B0E14;
+    --s1: #10141D;
+    --s2: #171C28;
+    --s3: #202736;
+    --code: #0E121A;
+    --border: #1E2534;
+    --border-strong: #2E374B;
+    --fg: #EDF2F7;
+    --fg2: #A0ACC2;
+    --fg3: #8593AC;
+    --accent: #38BDF8;
+    --on-accent: #06131F;
+    --accent-soft: rgba(56, 189, 248, 0.12);
+    --accent-ring: rgba(56, 189, 248, 0.28);
+    --accent-glow: rgba(56, 189, 248, 0.08);
+    --ok: #34D399;
+    --ok-soft: #102822;
+    --warn: #FBBF24;
+    --warn-soft: #292112;
+    --bad: #F87171;
+    --bad-soft: #2C1519;
+    --shadow-float: 0 1px 2px rgba(0,0,0,0.45), 0 12px 32px rgba(0,0,0,0.52);
+    --dock-bg: #111622;
+    --user-bg: #161E2E;
+    --grid-dot: rgba(148, 163, 184, 0.08);
+  }
+
+  :root[data-theme="emerald"] {
+    color-scheme: dark;
+    --s0: #0A0F0E;
+    --s1: #0F1614;
+    --s2: #16201D;
+    --s3: #1E2C28;
+    --code: #0D1312;
+    --border: #1C2925;
+    --border-strong: #2B3E38;
+    --fg: #ECF5F1;
+    --fg2: #9EB4AC;
+    --fg3: #829A91;
+    --accent: #34D399;
+    --on-accent: #041A12;
+    --accent-soft: rgba(52, 211, 153, 0.12);
+    --accent-ring: rgba(52, 211, 153, 0.28);
+    --accent-glow: rgba(52, 211, 153, 0.07);
+    --ok: #34D399;
+    --ok-soft: #0F2920;
+    --warn: #FBBF24;
+    --warn-soft: #282212;
+    --bad: #F87171;
+    --bad-soft: #2B1518;
+    --shadow-float: 0 1px 2px rgba(0,0,0,0.45), 0 12px 32px rgba(0,0,0,0.52);
+    --dock-bg: #101917;
+    --user-bg: #14221E;
+    --grid-dot: rgba(130, 154, 145, 0.09);
+  }
+
+  :root[data-theme="violet"] {
+    color-scheme: dark;
+    --s0: #0B0A14;
+    --s1: #11101E;
+    --s2: #19172B;
+    --s3: #23203B;
+    --code: #0E0D1A;
+    --border: #231F38;
+    --border-strong: #342F52;
+    --fg: #F0EEFA;
+    --fg2: #ABA6C9;
+    --fg3: #908AB5;
+    --accent: #A78BFA;
+    --on-accent: #120B29;
+    --accent-soft: rgba(167, 139, 250, 0.13);
+    --accent-ring: rgba(167, 139, 250, 0.30);
+    --accent-glow: rgba(167, 139, 250, 0.08);
+    --ok: #34D399;
+    --ok-soft: #102723;
+    --warn: #FBBF24;
+    --warn-soft: #292014;
+    --bad: #FB7185;
+    --bad-soft: #2D1520;
+    --shadow-float: 0 1px 2px rgba(0,0,0,0.48), 0 12px 34px rgba(0,0,0,0.55);
+    --dock-bg: #131123;
+    --user-bg: #1A1731;
+    --grid-dot: rgba(167, 139, 250, 0.08);
+  }
+
+  :root[data-theme="precisionLight"] {
+    color-scheme: light;
+    --s0: #FFFFFF;
+    --s1: #F4F6FA;
+    --s2: #EAEFF6;
+    --s3: #DDE4EF;
+    --code: #F7F9FC;
+    --border: #E2E8F0;
+    --border-strong: #CBD5E1;
+    --fg: #0F172A;
+    --fg2: #445268;
+    --fg3: #536175;
+    --accent: #2563EB;
+    --on-accent: #FFFFFF;
+    --accent-soft: rgba(37, 99, 235, 0.09);
+    --accent-ring: rgba(37, 99, 235, 0.24);
+    --accent-glow: rgba(37, 99, 235, 0.05);
+    --ok: #147238;
+    --ok-soft: #E7F6EC;
+    --warn: #9A5B06;
+    --warn-soft: #FEF6E0;
+    --bad: #C81E1E;
+    --bad-soft: #FDECEC;
+    --shadow-float: 0 1px 2px rgba(15,23,42,0.05), 0 10px 28px rgba(15,23,42,0.08);
+    --dock-bg: #FFFFFF;
+    --user-bg: #F1F5FB;
+    --grid-dot: rgba(15, 23, 42, 0.06);
+  }
+
+  :root[data-theme="warmPaper"] {
+    color-scheme: light;
+    --s0: #FAF7F2;
+    --s1: #F2EDE4;
+    --s2: #E9E2D6;
+    --s3: #DDD4C4;
+    --code: #F5F1E9;
+    --border: #E3DBCD;
+    --border-strong: #CFC4B2;
+    --fg: #1E1B18;
+    --fg2: #544D44;
+    --fg3: #60584D;
+    --accent: #B54A25;
+    --on-accent: #FFFDF9;
+    --accent-soft: rgba(181, 74, 37, 0.10);
+    --accent-ring: rgba(181, 74, 37, 0.24);
+    --accent-glow: rgba(181, 74, 37, 0.05);
+    --ok: #1F6842;
+    --ok-soft: #E7F2EB;
+    --warn: #925A0D;
+    --warn-soft: #F6ECDC;
+    --bad: #B42318;
+    --bad-soft: #FAE8E6;
+    --shadow-float: 0 1px 2px rgba(30,27,24,0.05), 0 10px 28px rgba(30,27,24,0.08);
+    --dock-bg: #FFFDF9;
+    --user-bg: #EFE9DF;
+    --grid-dot: rgba(30, 27, 24, 0.06);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: var(--s0);
+    color: var(--fg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Preview wrapper bar (outside app frame; hidden when ?embed=1 for clean app shots) */
+  .preview-bar {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 16px;
+    background: #07090D;
+    border-bottom: 1px solid #1C2230;
+    color: #D5DCE8;
+    font-size: 12px;
+  }
+  body.embed .preview-bar { display: none; }
+  .preview-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .preview-label { color: #7C889E; font-weight: 600; margin-right: 4px; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
+  .pill-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid #262E3F; background: #10141E; color: #C2CBD9;
+    font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  }
+  .pill-btn:hover { background: #181E2D; color: #FFFFFF; }
+  .pill-btn.active { border-color: #38BDF8; background: #142233; color: #FFFFFF; }
+  .swatch { width: 10px; height: 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.28); }
+
+  /* Full app canvas */
+  .app-shell {
+    height: calc(100vh - 45px);
+    min-height: 760px;
+    display: flex;
+    flex-direction: column;
+    background: var(--s0);
+    color: var(--fg);
+    overflow: hidden;
+  }
+  body.embed .app-shell { height: 100vh; }
+
+  /* ---------- Top Header Bar (44px, unified agentic strip) ---------- */
+  .topbar {
+    height: 44px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    background: var(--s1);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+  }
+  .topbar-left, .topbar-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .brand-mark {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 4px 8px 4px 6px; border-radius: 6px;
+    font-weight: 600; font-size: 13px; letter-spacing: -0.01em; color: var(--fg);
+  }
+  .brand-glyph {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: var(--accent-soft); border: 1px solid var(--accent-ring);
+    color: var(--accent); display: grid; place-items: center;
+    font-size: 12px; font-weight: 600;
+  }
+  .ws-crumb {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 0 8px; height: 28px; border-radius: 6px;
+    background: var(--s0); border: 1px solid var(--border);
+    font-size: 12.5px; color: var(--fg); font-weight: 500;
+  }
+  .branch-tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 6px; border-radius: 4px;
+    background: var(--s2); color: var(--fg2); font-size: 12px;
+  }
+  .pulse-dot {
+    width: 7px; height: 7px; border-radius: 999px; background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    flex-shrink: 0;
+  }
+  .pulse-dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .pulse-dot.idle { background: var(--fg3); box-shadow: none; }
+  .pulse-dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+
+  .hdr-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border-radius: 6px;
+    background: var(--s0); border: 1px solid var(--border);
+    color: var(--fg2); font-size: 12.5px; font-weight: 500; cursor: pointer;
+  }
+  .hdr-chip:hover { border-color: var(--border-strong); color: var(--fg); }
+  .hdr-chip strong { color: var(--fg); font-weight: 600; }
+  .hdr-chip.accent-status {
+    background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent);
+  }
+  .kbd-hint {
+    padding: 1px 5px; border-radius: 4px; background: var(--s2);
+    border: 1px solid var(--border); color: var(--fg3); font-size: 11.5px;
+  }
+  .icon-btn {
+    width: 28px; height: 28px; border-radius: 6px;
+    display: grid; place-items: center;
+    background: transparent; border: 1px solid transparent; color: var(--fg2); cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--s2); color: var(--fg); }
+  .icon-btn.active { background: var(--s2); border-color: var(--border-strong); color: var(--fg); }
+
+  /* ---------- Main 3-column workbench ---------- */
+  .workbench {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr) 304px;
+  }
+  [data-view="dual"] .workbench {
+    grid-template-columns: 1fr;
+  }
+
+  /* ---------- Left Sidebar ---------- */
+  .sidebar {
+    background: var(--s1);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  [data-view="dual"] .sidebar,
+  [data-view="dual"] .inspector { display: none; }
+
+  .side-search {
+    padding: 10px 10px 8px;
+  }
+  .search-box {
+    height: 32px; border-radius: 6px;
+    background: var(--s0); border: 1px solid var(--border);
+    padding: 0 9px; display: flex; align-items: center; justify-content: space-between;
+    color: var(--fg3); font-size: 12.5px;
+  }
+  .side-section {
+    padding: 10px 12px 5px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em;
+    text-transform: uppercase; color: var(--fg3);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .side-list { flex: 1; overflow: auto; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .ws-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--fg);
+  }
+  .ws-icon {
+    width: 18px; height: 18px; border-radius: 5px;
+    background: var(--s3); color: var(--fg); font-size: 11px; font-weight: 600;
+    display: grid; place-items: center;
+  }
+  .sess-row {
+    position: relative;
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 8px 7px 14px; border-radius: 6px;
+    font-size: 13px; color: var(--fg2); cursor: pointer;
+  }
+  .sess-row:hover { background: var(--s2); color: var(--fg); }
+  .sess-row.active {
+    background: var(--s2); color: var(--fg); font-weight: 500;
+  }
+  .sess-row.active::before {
+    content: "";
+    position: absolute; left: 2px; top: 7px; bottom: 7px; width: 2px;
+    border-radius: 2px; background: var(--accent);
+  }
+  .sess-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sess-time { font-size: 12px; color: var(--fg3); }
+  .side-footer {
+    border-top: 1px solid var(--border);
+    padding: 8px 10px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; color: var(--fg3);
+  }
+
+  /* ---------- Center Main Stage ---------- */
+  .stage {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--s0);
+    position: relative;
+  }
+  .tab-strip {
+    height: 36px;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px;
+    background: var(--s1);
+    border-bottom: 1px solid var(--border);
+    gap: 6px;
+  }
+  .tabs { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .tab {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 26px; padding: 0 10px; border-radius: 6px;
+    font-size: 12.5px; color: var(--fg2); border: 1px solid transparent; cursor: pointer;
+  }
+  .tab.active {
+    background: var(--s0); border-color: var(--border-strong); color: var(--fg); font-weight: 500;
+  }
+  .tab-plus {
+    width: 24px; height: 24px; border-radius: 6px;
+    display: grid; place-items: center; color: var(--fg3); cursor: pointer;
+  }
+  .tab-plus:hover { background: var(--s2); color: var(--fg); }
+
+  /* Stream canvas */
+  .stream-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px 24px 12px;
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  .stream-col {
+    max-width: 740px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* User prompt block */
+  .user-msg {
+    align-self: flex-end;
+    max-width: 84%;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--user-bg);
+    border: 1px solid var(--border-strong);
+    color: var(--fg);
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+
+  /* Agent Reasoning / Thought block */
+  .thought-block {
+    border-left: 2px solid var(--accent-ring);
+    padding: 4px 0 4px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .thought-head {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12.5px; color: var(--fg2); font-weight: 500;
+  }
+  .thought-body {
+    font-size: 13px; color: var(--fg3); line-height: 1.55;
+  }
+
+  /* Tool Execution Card */
+  .tool-card {
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--s1);
+    overflow: hidden;
+  }
+  .tool-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px;
+    background: var(--code);
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .tool-name { font-weight: 600; color: var(--fg); }
+  .tool-arg { flex: 1; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 7px; border-radius: 999px;
+    font-size: 12px; font-weight: 500;
+  }
+  .chip.ok { background: var(--ok-soft); color: var(--ok); }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .chip.bad { background: var(--bad-soft); color: var(--bad); }
+  .chip.run { background: var(--accent-soft); color: var(--accent); }
+  .chip.neutral { background: var(--s2); color: var(--fg2); }
+  .tool-body {
+    padding: 9px 12px;
+    font-size: 12.5px; line-height: 1.65; color: var(--fg2);
+    background: var(--code);
+  }
+  .diff-add { color: var(--ok); }
+  .diff-del { color: var(--bad); }
+
+  /* Assistant prose */
+  .assistant-msg {
+    font-size: 15px; line-height: 1.65; color: var(--fg);
+  }
+  .assistant-msg p { margin: 0 0 8px; }
+  .assistant-msg code {
+    padding: 1px 5px; border-radius: 4px;
+    background: var(--s2); border: 1px solid var(--border);
+    font-size: 12.5px; color: var(--fg);
+  }
+  .stream-caret {
+    display: inline-block; width: 7px; height: 15px;
+    background: var(--accent); border-radius: 2px;
+    vertical-align: -2px; margin-left: 3px;
+  }
+
+  /* Security Clearance Permission Gate */
+  .perm-gate {
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--warn);
+    background: var(--s1);
+    box-shadow: var(--shadow-float);
+    padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .perm-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .perm-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--fg); }
+  .perm-reason { font-size: 13px; color: var(--fg2); margin: 0; }
+  .perm-args {
+    background: var(--code); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px;
+  }
+  .perm-arg-row { display: flex; gap: 12px; }
+  .perm-k { width: 74px; color: var(--fg3); flex-shrink: 0; }
+  .perm-v { color: var(--fg); flex: 1; }
+  .perm-actions { display: flex; align-items: center; gap: 8px; }
+  .spacer { flex: 1; }
+  .btn {
+    height: 30px; padding: 0 12px; border-radius: 6px;
+    font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn-ghost { background: transparent; border: 1px solid transparent; color: var(--fg2); }
+  .btn-ghost:hover { background: var(--s2); color: var(--fg); }
+  .btn-sec { background: var(--s0); border: 1px solid var(--border-strong); color: var(--fg); }
+  .btn-sec:hover { background: var(--s2); }
+  .btn-accent { background: var(--accent); border: 1px solid var(--accent); color: var(--on-accent); font-weight: 600; }
+
+  /* ---------- Floating Command-Dock Composer (NO awkward full-width top rule!) ---------- */
+  .dock-wrap {
+    padding: 8px 20px 14px;
+    background: linear-gradient(to top, var(--s0) 72%, transparent);
+    flex-shrink: 0;
+  }
+  .dock-card {
+    max-width: 740px;
+    margin: 0 auto;
+    border-radius: 14px;
+    background: var(--dock-bg);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-float);
+    overflow: hidden;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+  .dock-card.focused {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-float);
+  }
+  .dock-input-area {
+    padding: 12px 14px 8px;
+    min-height: 58px;
+    font-size: 14.5px;
+    line-height: 1.55;
+    color: var(--fg);
+  }
+  .dock-placeholder { color: var(--fg3); }
+  .dock-footer {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px 8px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--s1);
+  }
+  .dock-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .dock-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 26px; padding: 0 8px; border-radius: 6px;
+    background: var(--s0); border: 1px solid var(--border);
+    color: var(--fg2); font-size: 12px; font-weight: 500;
+  }
+  .dock-pill.live {
+    background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent);
+  }
+  .ctx-meter {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 8px; height: 26px; border-radius: 6px;
+    background: var(--s0); border: 1px solid var(--border);
+    font-size: 12px; color: var(--fg3);
+  }
+  .ctx-track { width: 42px; height: 4px; border-radius: 99px; background: var(--s3); overflow: hidden; }
+  .ctx-fill { width: 42%; height: 100%; background: var(--accent); border-radius: 99px; }
+  .dock-actions { display: flex; align-items: center; gap: 6px; }
+  .send-btn {
+    height: 28px; padding: 0 12px; border-radius: 7px;
+    background: var(--accent); color: var(--on-accent);
+    border: 0; font: inherit; font-size: 12.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  }
+  .stop-btn {
+    height: 28px; padding: 0 10px; border-radius: 7px;
+    background: var(--s2); border: 1px solid var(--border-strong); color: var(--fg);
+    font: inherit; font-size: 12px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+
+  /* ---------- Right Inspector ---------- */
+  .inspector {
+    background: var(--s1);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .insp-head {
+    height: 36px; padding: 0 12px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px; font-weight: 600; color: var(--fg);
+  }
+  .insp-seg {
+    display: grid; grid-template-columns: repeat(6, 1fr);
+    gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--border);
+  }
+  .seg-btn {
+    height: 28px; border-radius: 6px; display: grid; place-items: center;
+    font-size: 12px; color: var(--fg3); border: 1px solid transparent;
+  }
+  .seg-btn.active {
+    background: var(--s2); border-color: var(--border-strong); color: var(--accent); font-weight: 600;
+  }
+  .insp-body {
+    flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .metric-card {
+    border-radius: 10px; border: 1px solid var(--border); background: var(--s0);
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .metric-top { display: flex; justify-content: space-between; align-items: baseline; }
+  .metric-label { font-size: 12px; color: var(--fg3); font-weight: 500; }
+  .metric-val { font-size: 16px; font-weight: 600; color: var(--fg); }
+  .meter-bar { height: 5px; border-radius: 99px; background: var(--s2); overflow: hidden; }
+  .meter-fill { height: 100%; background: var(--accent); border-radius: 99px; }
+  .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mini-stat {
+    padding: 8px; border-radius: 6px; background: var(--s1); border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .mini-k { font-size: 12px; color: var(--fg3); }
+  .mini-v { font-size: 13px; font-weight: 600; color: var(--fg); }
+
+  .tree-list { display: flex; flex-direction: column; gap: 4px; }
+  .tree-node {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 8px; border-radius: 6px; font-size: 12.5px; color: var(--fg2);
+    border-left: 2px solid var(--border);
+  }
+  .tree-node.active {
+    background: var(--s2); color: var(--fg); border-left-color: var(--accent); font-weight: 500;
+  }
+
+  /* ---------- View B: Agent Launchpad Empty State ---------- */
+  .view-panel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  [data-view="cockpit"] .view-cockpit { display: flex; }
+  [data-view="launchpad"] .view-launchpad { display: flex; }
+  [data-view="dual"] .view-dual { display: grid; grid-template-columns: 1fr 1fr; flex: 1; min-height: 0; }
+
+  .launchpad-canvas {
+    flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+    padding: 28px;
+    background:
+      radial-gradient(640px 260px at 50% 18%, var(--accent-glow), transparent 72%),
+      radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: auto, 24px 24px;
+  }
+  .launchpad-inner {
+    width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 20px; align-items: center;
+  }
+  .launch-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 12px; border-radius: 999px;
+    background: var(--s1); border: 1px solid var(--border-strong);
+    font-size: 12px; color: var(--fg2);
+  }
+  .launch-hero { text-align: center; }
+  .launch-hero h2 { margin: 0 0 6px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: var(--fg); }
+  .launch-hero p { margin: 0; font-size: 14px; color: var(--fg2); }
+  .mission-grid {
+    width: 100%;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  }
+  .mission-card {
+    padding: 13px 14px; border-radius: 10px;
+    background: var(--s1); border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 5px; cursor: pointer;
+    text-align: left;
+  }
+  .mission-card:hover { border-color: var(--accent-ring); background: var(--s2); }
+  .mission-top { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--fg); }
+  .mission-tag { font-size: 11.5px; color: var(--accent); background: var(--accent-soft); padding: 1px 6px; border-radius: 4px; }
+  .mission-desc { font-size: 12.5px; color: var(--fg2); line-height: 1.45; }
+
+  /* ---------- View C: Dual-Session Concurrent Layout ---------- */
+  .dual-slot {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    background: var(--s0);
+  }
+  .dual-slot + .dual-slot { border-left: 1px solid var(--border-strong); }
+  .slot-bar {
+    height: 36px; flex-shrink: 0; padding: 0 12px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--s1); border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .slot-bar.focused {
+    background: var(--s2); border-bottom-color: var(--accent-ring);
+  }
+  .slot-left { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--fg); }
+  .slot-right { display: flex; align-items: center; gap: 8px; }
+</style>
+</head>
+<body>
+  <div class="preview-bar">
+    <div class="preview-group">
+      <span class="preview-label">Theme</span>
+      <button class="pill-btn active" data-set-theme="obsidian"><span class="swatch" style="background:#38BDF8"></span>1 Obsidian Signal (Default)</button>
+      <button class="pill-btn" data-set-theme="emerald"><span class="swatch" style="background:#34D399"></span>2 Carbon Emerald</button>
+      <button class="pill-btn" data-set-theme="violet"><span class="swatch" style="background:#A78BFA"></span>3 Midnight Violet</button>
+      <button class="pill-btn" data-set-theme="precisionLight"><span class="swatch" style="background:#2563EB"></span>4 Precision Light</button>
+      <button class="pill-btn" data-set-theme="warmPaper"><span class="swatch" style="background:#B54A25"></span>5 Warm Paper</button>
+    </div>
+    <div class="preview-group">
+      <span class="preview-label">View</span>
+      <button class="pill-btn active" data-set-view="cockpit">A Agentic Cockpit</button>
+      <button class="pill-btn" data-set-view="launchpad">B Launchpad Empty</button>
+      <button class="pill-btn" data-set-view="dual">C Dual Sessions</button>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark">
+          <span class="brand-glyph mono">π</span>
+          <span>Pie</span>
+        </div>
+        <div class="ws-crumb">
+          <span class="pulse-dot ok"></span>
+          <span>pie</span>
+          <span class="branch-tag mono">main</span>
+        </div>
+        <span class="hdr-chip accent-status">
+          <span class="pulse-dot"></span>
+          <span class="mono">RUNNING · 2 tools</span>
+        </span>
+      </div>
+      <div class="topbar-right">
+        <span class="hdr-chip" id="hdr-theme-pill">
+          <span class="swatch" id="hdr-theme-swatch" style="background:var(--accent)"></span>
+          <strong id="hdr-theme-name">Obsidian Signal</strong>
+        </span>
+        <span class="hdr-chip">
+          <span id="hdr-layout-name">Coding</span>
+          <span>▾</span>
+        </span>
+        <span class="hdr-chip">
+          <span>Command</span>
+          <span class="kbd-hint mono">⌘K</span>
+        </span>
+        <button class="icon-btn active" title="Toggle Inspector">▤</button>
+      </div>
+    </header>
+
+    <!-- Main Workbench -->
+    <div class="workbench">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="side-search">
+          <div class="search-box">
+            <span>Search sessions…</span>
+            <span class="kbd-hint mono">/</span>
+          </div>
+        </div>
+        <div class="side-section">
+          <span>Workspaces</span>
+          <span class="mono">+</span>
+        </div>
+        <div class="side-list">
+          <div class="ws-row">
+            <span class="ws-icon">P</span>
+            <span>pie</span>
+          </div>
+          <div class="sess-row active">
+            <span class="pulse-dot"></span>
+            <span class="sess-title">Multi-session pool refactor</span>
+            <span class="sess-time mono">now</span>
+          </div>
+          <div class="sess-row">
+            <span class="pulse-dot warn"></span>
+            <span class="sess-title">Clip Studio range audit</span>
+            <span class="sess-time mono">4m</span>
+          </div>
+          <div class="sess-row">
+            <span class="pulse-dot idle"></span>
+            <span class="sess-title">Protocol layout schema</span>
+            <span class="sess-time mono">2h</span>
+          </div>
+          <div class="sess-row">
+            <span class="pulse-dot idle"></span>
+            <span class="sess-title">Desktop sidecar smoke</span>
+            <span class="sess-time mono">1d</span>
+          </div>
+        </div>
+        <div class="side-footer">
+          <span>Settings · ⌘,</span>
+          <span class="mono">Pi 1.10.0</span>
+        </div>
+      </aside>
+
+      <!-- Center Stage: View A (Agentic Cockpit) -->
+      <main class="stage view-panel view-cockpit">
+        <div class="tab-strip">
+          <div class="tabs">
+            <div class="tab active">
+              <span class="pulse-dot"></span>
+              <span>Multi-session pool refactor</span>
+              <span style="color:var(--fg3)">×</span>
+            </div>
+            <div class="tab">
+              <span>connection-store.ts</span>
+              <span style="color:var(--fg3)">×</span>
+            </div>
+            <div class="tab">
+              <span>Changes (4)</span>
+              <span style="color:var(--fg3)">×</span>
+            </div>
+            <div class="tab-plus">+</div>
+          </div>
+          <div class="icon-btn" title="Split Right">◫</div>
+        </div>
+
+        <div class="stream-scroll">
+          <div class="stream-col">
+            <div class="user-msg">
+              Audit the concurrent session pool and verify that background slots don't drop extension dialogs or permission cards when hidden.
+            </div>
+
+            <div class="thought-block">
+              <div class="thought-head">
+                <span class="pulse-dot"></span>
+                <span>Reasoning</span>
+                <span class="mono" style="color:var(--fg3)">1.4s · 3 files scanned</span>
+              </div>
+              <div class="thought-body">
+                Checking <code>collectActiveSessionSlices</code> and <code>HostSystemOverlay</code> visibility routing to verify hidden slots stay isolated from inline cards…
+              </div>
+            </div>
+
+            <div class="tool-card">
+              <div class="tool-head mono">
+                <span class="pulse-dot ok"></span>
+                <span class="tool-name">edit</span>
+                <span class="tool-arg">packages/app/src/components/layout/host-system-overlay.tsx</span>
+                <span class="chip neutral">118ms</span>
+                <span class="chip ok">OK</span>
+              </div>
+              <div class="tool-body mono">
+                <div class="diff-del">- const showDock = permissions.length &gt; 0 &amp;&amp; !hasVisibleChatSurface(layout);</div>
+                <div class="diff-add">+ const fallbackPermissions = collectUnrenderedSessionPermissions(slices, layout);</div>
+              </div>
+            </div>
+
+            <div class="assistant-msg">
+              <p>
+                Updated <code>HostSystemOverlay</code> so each attached session is checked independently via <code>isSessionRenderedOnChatSurface</code>. Inline slots keep their own cards while hidden sessions surface cleanly in the fallback dock.<span class="stream-caret"></span>
+              </p>
+            </div>
+
+            <!-- Security Clearance Permission Gate -->
+            <div class="perm-gate">
+              <div class="perm-top">
+                <div class="perm-title">
+                  <span class="pulse-dot warn"></span>
+                  <span>Permission required · <span class="mono">bash</span></span>
+                </div>
+                <span class="chip warn">Approval Gate</span>
+              </div>
+              <p class="perm-reason">Run targeted multi-session verification suite before committing changes.</p>
+              <div class="perm-args mono">
+                <div class="perm-arg-row"><span class="perm-k">command</span><span class="perm-v">npx vitest run packages/app/src/stores/multi-session-pool.test.ts</span></div>
+                <div class="perm-arg-row"><span class="perm-k">cwd</span><span class="perm-v">/Users/ariesfish/Projects/github/harness/pie</span></div>
+              </div>
+              <div class="perm-actions">
+                <button class="btn btn-ghost">Deny</button>
+                <div class="spacer"></div>
+                <button class="btn btn-sec">Allow for session</button>
+                <button class="btn btn-accent">Allow once</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating Command-Dock Composer -->
+        <div class="dock-wrap">
+          <div class="dock-card focused">
+            <div class="dock-input-area">
+              Also run <span class="mono" style="color:var(--accent)">@scripts/ui-walkthrough.mjs</span> after unit tests pass
+            </div>
+            <div class="dock-footer">
+              <div class="dock-controls">
+                <span class="dock-pill">＋ Attach</span>
+                <span class="dock-pill mono">sonnet-4 ▾</span>
+                <span class="dock-pill live mono">Thinking: high ▾</span>
+                <span class="ctx-meter mono">
+                  <span>42%</span>
+                  <span class="ctx-track"><span class="ctx-fill"></span></span>
+                </span>
+              </div>
+              <div class="dock-actions">
+                <button class="stop-btn">■ Stop</button>
+                <button class="send-btn">⚡ Steer</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Center Stage: View B (Agent Launchpad Empty State) -->
+      <main class="stage view-panel view-launchpad">
+        <div class="tab-strip">
+          <div class="tabs">
+            <div class="tab active">
+              <span class="pulse-dot idle"></span>
+              <span>New session</span>
+              <span style="color:var(--fg3)">×</span>
+            </div>
+            <div class="tab-plus">+</div>
+          </div>
+          <div class="icon-btn">◫</div>
+        </div>
+
+        <div class="launchpad-canvas">
+          <div class="launchpad-inner">
+            <div class="launch-badge mono">
+              <span class="pulse-dot ok"></span>
+              <span>pie · main · 20 skills ready · sonnet-4</span>
+            </div>
+            <div class="launch-hero">
+              <h2>Ready for your next agent run</h2>
+              <p>Inspect code, orchestrate parallel sessions, or reshape this workbench live.</p>
+            </div>
+            <div class="mission-grid">
+              <div class="mission-card">
+                <div class="mission-top">
+                  <span>Review workspace diff</span>
+                  <span class="mission-tag mono">git</span>
+                </div>
+                <div class="mission-desc">Audit staged and unstaged edits for regressions and missing tests.</div>
+              </div>
+              <div class="mission-card">
+                <div class="mission-top">
+                  <span>Run verification checks</span>
+                  <span class="mission-tag mono">check</span>
+                </div>
+                <div class="mission-desc">Execute workspace typecheck, vitest suites, and smoke verification.</div>
+              </div>
+              <div class="mission-card">
+                <div class="mission-top">
+                  <span>Trace architecture seams</span>
+                  <span class="mission-tag mono">explore</span>
+                </div>
+                <div class="mission-desc">Map protocol commands, daemon handlers, and reactive UI stores.</div>
+              </div>
+              <div class="mission-card">
+                <div class="mission-top">
+                  <span>Customize desktop layout</span>
+                  <span class="mission-tag mono">ui</span>
+                </div>
+                <div class="mission-desc">Author a project layout or sandboxed Mod panel with live reload.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dock-wrap">
+          <div class="dock-card focused">
+            <div class="dock-input-area">
+              <span class="dock-placeholder">Ask Pi to inspect, edit, or orchestrate tasks… Use @ to mention files</span>
+            </div>
+            <div class="dock-footer">
+              <div class="dock-controls">
+                <span class="dock-pill">＋ Attach</span>
+                <span class="dock-pill mono">sonnet-4 ▾</span>
+                <span class="dock-pill mono">Thinking: medium ▾</span>
+                <span class="ctx-meter mono">
+                  <span>0%</span>
+                  <span class="ctx-track"><span class="ctx-fill" style="width:4%"></span></span>
+                </span>
+              </div>
+              <div class="dock-actions">
+                <button class="send-btn">Send ↵</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- View C: Dual-Session Concurrent Layout -->
+      <section class="view-panel view-dual">
+        <div class="dual-slot">
+          <div class="slot-bar focused">
+            <div class="slot-left">
+              <span class="pulse-dot"></span>
+              <span>Backend API Refactor</span>
+              <span style="color:var(--fg3)">▾</span>
+            </div>
+            <div class="slot-right">
+              <span class="chip run mono">Streaming</span>
+              <span class="icon-btn">＋</span>
+            </div>
+          </div>
+          <div class="stream-scroll">
+            <div class="stream-col">
+              <div class="user-msg">Benchmark multi-session snapshot fanout under 4 concurrent slots.</div>
+              <div class="tool-card">
+                <div class="tool-head mono">
+                  <span class="pulse-dot"></span>
+                  <span class="tool-name">bash</span>
+                  <span class="tool-arg">npm run smoke</span>
+                  <span class="chip run">RUNNING</span>
+                </div>
+                <div class="tool-body mono">
+                  ✓ multi-session concurrent attach (2 active slots)<br/>
+                  ✓ isolated event stream verified · 0 cross-talk
+                </div>
+              </div>
+              <div class="assistant-msg">
+                <p>Both slots hold independent write locks and stream concurrently at zero extra latency.<span class="stream-caret"></span></p>
+              </div>
+            </div>
+          </div>
+          <div class="dock-wrap">
+            <div class="dock-card focused">
+              <div class="dock-input-area">Add stress check for reconnect re-attach</div>
+              <div class="dock-footer">
+                <div class="dock-controls">
+                  <span class="dock-pill mono">sonnet-4</span>
+                  <span class="ctx-meter mono"><span>38%</span><span class="ctx-track"><span class="ctx-fill" style="width:38%"></span></span></span>
+                </div>
+                <div class="dock-actions">
+                  <button class="stop-btn">■ Stop</button>
+                  <button class="send-btn">⚡ Steer</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dual-slot">
+          <div class="slot-bar">
+            <div class="slot-left">
+              <span class="pulse-dot warn"></span>
+              <span>Frontend Theme Polish</span>
+              <span style="color:var(--fg3)">▾</span>
+            </div>
+            <div class="slot-right">
+              <span class="chip warn">1 pending</span>
+              <span class="icon-btn">＋</span>
+            </div>
+          </div>
+          <div class="stream-scroll">
+            <div class="stream-col">
+              <div class="user-msg">Apply Obsidian Signal tokens to Composer and verify WCAG contrast.</div>
+              <div class="perm-gate">
+                <div class="perm-top">
+                  <div class="perm-title">
+                    <span class="pulse-dot warn"></span>
+                    <span>Permission required · <span class="mono">write</span></span>
+                  </div>
+                  <span class="chip warn">Approval Gate</span>
+                </div>
+                <div class="perm-args mono">
+                  <div class="perm-arg-row"><span class="perm-k">path</span><span class="perm-v">packages/app/src/styles/theme.ts</span></div>
+                </div>
+                <div class="perm-actions">
+                  <button class="btn btn-ghost">Deny</button>
+                  <div class="spacer"></div>
+                  <button class="btn btn-sec">Allow session</button>
+                  <button class="btn btn-accent">Allow once</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="dock-wrap">
+            <div class="dock-card">
+              <div class="dock-input-area"><span class="dock-placeholder">Message Frontend Theme Polish…</span></div>
+              <div class="dock-footer">
+                <div class="dock-controls">
+                  <span class="dock-pill mono">sonnet-4</span>
+                  <span class="ctx-meter mono"><span>19%</span><span class="ctx-track"><span class="ctx-fill" style="width:19%"></span></span></span>
+                </div>
+                <div class="dock-actions">
+                  <button class="send-btn">Send ↵</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Inspector -->
+      <aside class="inspector">
+        <div class="insp-head">
+          <span>Inspector</span>
+          <span class="mono" style="color:var(--fg3);font-weight:500">Usage &amp; Tree</span>
+        </div>
+        <div class="insp-seg mono">
+          <div class="seg-btn">Dir</div>
+          <div class="seg-btn">Git</div>
+          <div class="seg-btn">Tree</div>
+          <div class="seg-btn">Pkg</div>
+          <div class="seg-btn active">Ctx</div>
+          <div class="seg-btn">Log</div>
+        </div>
+        <div class="insp-body">
+          <div class="metric-card">
+            <div class="metric-top">
+              <span class="metric-label">Context Window</span>
+              <span class="metric-val mono">84.2k / 200k</span>
+            </div>
+            <div class="meter-bar"><div class="meter-fill" style="width:42%"></div></div>
+            <div class="metric-grid mono">
+              <div class="mini-stat"><span class="mini-k">Input</span><span class="mini-v">68.4k</span></div>
+              <div class="mini-stat"><span class="mini-k">Output</span><span class="mini-v">15.8k</span></div>
+              <div class="mini-stat"><span class="mini-k">Cache Hit</span><span class="mini-v" style="color:var(--ok)">81%</span></div>
+              <div class="mini-stat"><span class="mini-k">Cost</span><span class="mini-v">$0.24</span></div>
+            </div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-top">
+              <span class="metric-label">Session Branch Tree</span>
+              <span class="chip ok mono">leaf e08</span>
+            </div>
+            <div class="tree-list">
+              <div class="tree-node">e01 · Audit multi-session pool</div>
+              <div class="tree-node">e04 · Inspect HostSystemOverlay</div>
+              <div class="tree-node active">e08 · Verify hidden slot fallback</div>
+            </div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-top">
+              <span class="metric-label">Live Activity</span>
+              <span class="chip run mono">active</span>
+            </div>
+            <div class="tree-list mono" style="font-size:12px">
+              <div style="color:var(--ok)">17:42:08  edit  ok · 118ms</div>
+              <div style="color:var(--warn)">17:42:11  bash  awaiting approval</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const THEME_LABELS = {
+      obsidian: "Obsidian Signal",
+      emerald: "Carbon Emerald",
+      violet: "Midnight Violet",
+      precisionLight: "Precision Light",
+      warmPaper: "Warm Paper",
+    };
+    const VIEW_LAYOUTS = {
+      cockpit: "Coding",
+      launchpad: "Coding",
+      dual: "Dual Sessions",
+    };
+
+    function applyParams() {
+      const sp = new URLSearchParams(location.search);
+      if (sp.get("embed") === "1") document.body.classList.add("embed");
+      const t = sp.get("theme");
+      if (t && THEME_LABELS[t]) setTheme(t);
+      const v = sp.get("view");
+      if (v && VIEW_LAYOUTS[v]) setView(v);
+    }
+
+    function setTheme(id) {
+      document.documentElement.dataset.theme = id;
+      document.getElementById("hdr-theme-name").textContent = THEME_LABELS[id] || id;
+      document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.setTheme === id);
+      });
+    }
+
+    function setView(id) {
+      document.documentElement.dataset.view = id;
+      document.getElementById("hdr-layout-name").textContent = VIEW_LAYOUTS[id] || "Coding";
+      document.querySelectorAll("[data-set-view]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.setView === id);
+      });
+    }
+
+    document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => setTheme(btn.dataset.setTheme));
+    });
+    document.querySelectorAll("[data-set-view]").forEach((btn) => {
+      btn.addEventListener("click", () => setView(btn.dataset.setView));
+    });
+    window.addEventListener("keydown", (e) => {
+      const order = ["obsidian", "emerald", "violet", "precisionLight", "warmPaper"];
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < order.length) setTheme(order[idx]);
+    });
+    applyParams();
+  </script>
+</body>
+</html>

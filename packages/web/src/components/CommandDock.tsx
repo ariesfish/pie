@@ -416,19 +416,16 @@ export function CommandDock({
 									(m) => m.provider === currentModel.provider && m.id === currentModel.id,
 								) ? (
 									<option value={modelKey}>
-										{currentModel.name
-											? `${currentModel.name} (${currentModel.provider})`
-											: `${currentModel.provider}/${currentModel.id}`}
+										{currentModel.name || currentModel.id}
 									</option>
 								) : null}
 								{modelsByProvider.map(([provider, items]) => (
 									<optgroup key={provider} label={provider}>
 										{items.map((m) => {
 											const k = `${m.provider}::${m.id}`;
-											const label = m.name && m.name !== m.id ? `${m.name} · ${m.id}` : m.id;
 											return (
 												<option key={k} value={k}>
-													{label}
+													{m.name || m.id}
 												</option>
 											);
 										})}
@@ -439,6 +436,7 @@ export function CommandDock({
 							<select
 								className="dock-select mono"
 								aria-label={t("dock.thinkingLabel")}
+								title={t("dock.thinkingLabel")}
 								data-testid="dock-thinking-select"
 								value={thinkingLevel}
 								disabled={disabled || !onSelectThinking}
@@ -446,7 +444,7 @@ export function CommandDock({
 							>
 								{THINKING_LEVELS.map((lvl) => (
 									<option key={lvl} value={lvl}>
-										{t("dock.thinkingOption", { level: lvl })}
+										{lvl}
 									</option>
 								))}
 							</select>

@@ -14,6 +14,7 @@ import {
 	saveConnection,
 	writeSessionToken,
 } from "../lib/connection-params";
+import { useLayoutStore } from "./layout-store";
 import { useSessionStore } from "./session-store";
 import { useTabsStore } from "./tabs-store";
 
@@ -280,6 +281,7 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 		writeSessionToken("");
 		useSessionStore.getState().reset();
 		useTabsStore.getState().reset();
+		useLayoutStore.getState().reset();
 		set({
 			status: "idle",
 			conn: null,

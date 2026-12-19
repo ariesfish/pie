@@ -1,22 +1,61 @@
 import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
-import type { ModelRef, SessionListItem, ThinkingLevel } from "@pie/protocol";
+import {
+	hasVisibleBuiltinBlock,
+	normalizeShortcut,
+	type BuiltinBlockKind,
+	type ModelRef,
+	type SessionListItem,
+	type ThinkingLevel,
+} from "@pie/protocol";
 
-import { useDaemonStore } from "../stores/daemon-store";
+import { DesktopLayoutRenderer } from "../layout/DesktopLayoutRenderer";
+import { isEscapeShortcutEvent } from "../layout/mod-bridge";
+import { isEditableElement } from "../lib/dom";
+import { subscribeDaemonEvents, useDaemonStore } from "../stores/daemon-store";
+import { useLayoutStore } from "../stores/layout-store";
 import { useSessionStore } from "../stores/session-store";
 import { useShellUiStore } from "../stores/shell-ui-store";
 import { useTabsStore, type TabItem } from "../stores/tabs-store";
 import { ChangesView } from "./ChangesView";
 import { CockpitView } from "./CockpitView";
 import { FileEditorView } from "./FileEditorView";
-import { Inspector } from "./Inspector";
+import {
+	ActivityInspectorPanel,
+	FilesInspectorPanel,
+	GitInspectorPanel,
+	Inspector,
+	PackagesInspectorPanel,
+	TreeInspectorPanel,
+	UsageInspectorPanel,
+} from "./Inspector";
 import { LaunchpadView } from "./LaunchpadView";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TopBar } from "./TopBar";
 
-export function WorkbenchShell() {
+export interface WorkbenchShellProps {
+	onOpenCommandPalette?: () => void;
+	onOpenSettings?: () => void;
+}
+
+function eventToShortcut(ev: KeyboardEvent): string | null {
+	const parts: string[] = [];
+	if (ev.ctrlKey) parts.push("ctrl");
+	if (ev.altKey) parts.push("alt");
+	if (ev.shiftKey) parts.push("shift");
+	if (ev.metaKey) parts.push("meta");
+	const key = ev.key.toLowerCase();
+	if (["control", "alt", "shift", "meta"].includes(key)) return null;
+	parts.push(key);
+	return normalizeShortcut(parts.join("+"));
+}
+
+export function WorkbenchShell({
+	onOpenCommandPalette,
+	onOpenSettings,
+}: WorkbenchShellProps = {}) {
 	const { t } = useTranslation();
 	const inspectorOpen = useShellUiStore((s) => s.inspectorOpen);
 
@@ -42,11 +81,24 @@ export function WorkbenchShell() {
 	const closeTab = useTabsStore((s) => s.closeTab);
 	const replaceTabWithSession = useTabsStore((s) => s.replaceTabWithSession);
 
+	const activeSessionId = useSessionStore((s) => s.activeSessionId);
 	const attachSession = useSessionStore((s) => s.attachSession);
 	const detachCurrent = useSessionStore((s) => s.detachCurrent);
 	const setModel = useSessionStore((s) => s.setModel);
 	const setThinkingLevel = useSessionStore((s) => s.setThinkingLevel);
 	const sendPrompt = useSessionStore((s) => s.sendPrompt);
+
+	const activeLayoutId = useLayoutStore((s) => s.activeLayoutId);
+	const activeDocument = useLayoutStore((s) => s.activeDocument);
+	const layoutInteraction = useLayoutStore((s) => s.interaction);
+	const layoutDiagnostics = useLayoutStore((s) => s.diagnostics);
+	const loadWorkspaceUi = useLayoutStore((s) => s.loadWorkspaceUi);
+	const selectLayout = useLayoutStore((s) => s.selectLayout);
+	const handleUiChanged = useLayoutStore((s) => s.handleUiChanged);
+	const escapeToCoding = useLayoutStore((s) => s.escapeToCoding);
+	const toggleNodeHidden = useLayoutStore((s) => s.toggleNodeHidden);
+	const resizeNode = useLayoutStore((s) => s.resizeNode);
+	const setStackActive = useLayoutStore((s) => s.setStackActive);
 
 	const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
 
@@ -56,6 +108,22 @@ export function WorkbenchShell() {
 			openLaunchpadTab(activeWorkspaceId, activeWorkspaceName ?? activeWorkspaceId);
 		}
 	}, [tabs.length, activeWorkspaceId, activeWorkspaceName, openLaunchpadTab]);
+
+	// Load daemon-hosted layouts, Mods, and shared UI state whenever workspace connects.
+	useEffect(() => {
+		if (!conn || !activeWorkspaceId) return;
+		void loadWorkspaceUi(conn, activeWorkspaceId);
+	}, [conn, activeWorkspaceId, loadWorkspaceUi]);
+
+	// Live hot-reload layouts, Mods, bindings, and shared state on daemon `ui.changed`.
+	useEffect(() => {
+		if (!conn || !activeWorkspaceId) return;
+		return subscribeDaemonEvents((ev) => {
+			if (ev.ev === "ui.changed") {
+				void handleUiChanged(conn, activeWorkspaceId, ev.data);
+			}
+		});
+	}, [conn, activeWorkspaceId, handleUiChanged]);
 
 	// Synchronize active session attachment & active workspace whenever activeTab changes.
 	useEffect(() => {
@@ -76,7 +144,48 @@ export function WorkbenchShell() {
 		} else {
 			void detachCurrent(conn);
 		}
-	}, [conn, activeTab?.id, activeTab?.kind, activeTab?.sessionId, activeTab?.sessionPath, activeTab?.workspaceId]);
+	}, [
+		conn,
+		activeTab?.id,
+		activeTab?.kind,
+		activeTab?.sessionId,
+		activeTab?.sessionPath,
+		activeTab?.workspaceId,
+	]);
+
+	// Capture-phase unbindable Ctrl+Alt+Shift+Escape recovery + custom layout keybindings.
+	useEffect(() => {
+		const onKeyDownCapture = (ev: KeyboardEvent) => {
+			if (isEscapeShortcutEvent(ev)) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				void escapeToCoding(conn, activeWorkspaceId);
+				return;
+			}
+
+			if (isEditableElement(ev.target)) return;
+			const keys = activeDocument.keys;
+			if (!keys) return;
+			const shortcut = eventToShortcut(ev);
+			if (!shortcut) return;
+			for (const [rawCombo, action] of Object.entries(keys)) {
+				if (normalizeShortcut(rawCombo) === shortcut) {
+					ev.preventDefault();
+					if (action.startsWith("layout.toggle:")) {
+						toggleNodeHidden(action.slice("layout.toggle:".length));
+					} else if (action.startsWith("layout.select:") && conn && activeWorkspaceId) {
+						void selectLayout(conn, activeWorkspaceId, action.slice("layout.select:".length));
+					} else if (action === "layout.reset") {
+						void escapeToCoding(conn, activeWorkspaceId);
+					}
+					return;
+				}
+			}
+		};
+
+		window.addEventListener("keydown", onKeyDownCapture, true);
+		return () => window.removeEventListener("keydown", onKeyDownCapture, true);
+	}, [conn, activeWorkspaceId, activeDocument.keys, escapeToCoding, toggleNodeHidden, selectLayout]);
 
 	const handleOpenSession = useCallback(
 		(workspaceId: string, workspaceName: string, item: SessionListItem) => {
@@ -218,6 +327,195 @@ export function WorkbenchShell() {
 		[openSessionTab, t],
 	);
 
+	const handleSelectLayout = useCallback(
+		(layoutId: string) => {
+			if (!conn || !activeWorkspaceId) return;
+			void selectLayout(conn, activeWorkspaceId, layoutId);
+		},
+		[conn, activeWorkspaceId, selectLayout],
+	);
+
+	const handleEscapeLayout = useCallback(() => {
+		void escapeToCoding(conn, activeWorkspaceId);
+	}, [conn, activeWorkspaceId, escapeToCoding]);
+
+	const handleRunHostCommand = useCallback(
+		async (command: string, args: Record<string, unknown>) => {
+			if (command === "layout.toggle" && typeof args.nodeId === "string") {
+				toggleNodeHidden(args.nodeId);
+				return { ok: true };
+			}
+			if (
+				(command === "layout.select" || command === "layout.switch") &&
+				typeof (args.layoutId ?? args.id) === "string" &&
+				conn &&
+				activeWorkspaceId
+			) {
+				await selectLayout(conn, activeWorkspaceId, String(args.layoutId ?? args.id));
+				return { ok: true };
+			}
+			if (
+				command === "layout.resize" &&
+				typeof args.nodeId === "string" &&
+				typeof args.px === "number"
+			) {
+				resizeNode(args.nodeId, args.px);
+				return { ok: true };
+			}
+			if (command === "layout.reset") {
+				await escapeToCoding(conn, activeWorkspaceId);
+				return { ok: true };
+			}
+			if (command === "ui.sampleExtension.install" && conn && activeWorkspaceId) {
+				const id = typeof args.id === "string" ? args.id : "";
+				return conn.request("ui.sampleExtension.install", {
+					workspaceId: activeWorkspaceId,
+					id,
+				});
+			}
+			if (command === "session.prompt" && typeof args.message === "string" && conn && activeSessionId) {
+				await sendPrompt(conn, args.message);
+				return { ok: true };
+			}
+			throw new Error(`Unhandled host command "${command}"`);
+		},
+		[
+			conn,
+			activeWorkspaceId,
+			activeSessionId,
+			toggleNodeHidden,
+			selectLayout,
+			resizeNode,
+			escapeToCoding,
+			sendPrompt,
+		],
+	);
+
+	const renderStageContent = () => {
+		if (activeTab?.kind === "session") return <CockpitView />;
+		if (activeTab?.kind === "file" && activeTab.filePath) {
+			return (
+				<FileEditorView
+					key={`${activeTab.workspaceId}:${activeTab.filePath}`}
+					workspaceId={activeTab.workspaceId}
+					filePath={activeTab.filePath}
+				/>
+			);
+		}
+		if (activeTab?.kind === "changes") {
+			return (
+				<ChangesView
+					key={`${activeTab.workspaceId}:${activeTab.diffPath ?? "*"}`}
+					workspaceId={activeTab.workspaceId}
+					diffPath={activeTab.diffPath}
+				/>
+			);
+		}
+		return (
+			<LaunchpadView
+				workspaceId={activeTab?.workspaceId ?? activeWorkspaceId}
+				workspaceName={activeTab?.workspaceName ?? activeWorkspaceName}
+				onLaunchPrompt={handleLaunchPrompt}
+			/>
+		);
+	};
+
+	const renderBuiltin = (kind: BuiltinBlockKind) => {
+		switch (kind) {
+			case "workspace_header":
+				return (
+					<TopBar
+						onOpenCommandPalette={onOpenCommandPalette}
+						onSelectLayout={handleSelectLayout}
+						onEscapeLayout={handleEscapeLayout}
+					/>
+				);
+			case "sidebar":
+				return (
+					<Sidebar
+						onOpenSession={handleOpenSession}
+						onNewSession={(ws, name) => void handleNewSession(ws, name)}
+						onOpenSettings={onOpenSettings}
+					/>
+				);
+			case "split_workspace":
+				return (
+					<main className="stage" data-testid="web-stage">
+						<TabBar
+							onSelectTab={handleSelectTab}
+							onCloseTab={handleCloseTab}
+							onNewTab={handleNewTab}
+						/>
+						{renderStageContent()}
+					</main>
+				);
+			case "session":
+				return activeSessionId ? (
+					<CockpitView />
+				) : (
+					<LaunchpadView
+						workspaceId={activeTab?.workspaceId ?? activeWorkspaceId}
+						workspaceName={activeTab?.workspaceName ?? activeWorkspaceName}
+						onLaunchPrompt={handleLaunchPrompt}
+					/>
+				);
+			case "files":
+				return activeTab?.filePath && activeWorkspaceId ? (
+					<FileEditorView workspaceId={activeWorkspaceId} filePath={activeTab.filePath} />
+				) : (
+					<div className="insp-body">
+						<FilesInspectorPanel onOpenFile={handleOpenFile} />
+					</div>
+				);
+			case "changes":
+				return activeWorkspaceId ? (
+					<ChangesView workspaceId={activeWorkspaceId} />
+				) : null;
+			case "explorer_files":
+				return (
+					<div className="insp-body">
+						<FilesInspectorPanel onOpenFile={handleOpenFile} />
+					</div>
+				);
+			case "explorer_changes":
+				return (
+					<div className="insp-body">
+						<GitInspectorPanel onOpenChanges={handleOpenChanges} />
+					</div>
+				);
+			case "explorer_history":
+				return (
+					<div className="insp-body">
+						<TreeInspectorPanel onOpenForkedSession={handleOpenForkedSession} />
+					</div>
+				);
+			case "explorer_resources":
+				return (
+					<div className="insp-body">
+						<PackagesInspectorPanel />
+					</div>
+				);
+			case "explorer_usage":
+				return (
+					<div className="insp-body">
+						<UsageInspectorPanel />
+					</div>
+				);
+			case "explorer_activity":
+				return (
+					<div className="insp-body">
+						<ActivityInspectorPanel />
+					</div>
+				);
+			case "widgets":
+				return (
+					<div className="insp-body">
+						<UsageInspectorPanel />
+					</div>
+				);
+		}
+	};
+
 	const showReconnectBanner =
 		status === "disconnected" || status === "failed" || status === "connecting";
 
@@ -228,9 +526,20 @@ export function WorkbenchShell() {
 				? t("banner.failed", { reason: error })
 				: t("banner.disconnected");
 
+	const useCustomLayout = activeLayoutId !== "coding";
+	const customHasHeader =
+		useCustomLayout &&
+		hasVisibleBuiltinBlock(activeDocument, layoutInteraction, ["workspace_header"]);
+
 	return (
 		<div className="app-shell" data-testid="web-workbench">
-			<TopBar />
+			{!customHasHeader ? (
+				<TopBar
+					onOpenCommandPalette={onOpenCommandPalette}
+					onSelectLayout={handleSelectLayout}
+					onEscapeLayout={handleEscapeLayout}
+				/>
+			) : null}
 
 			{showReconnectBanner ? (
 				<div className="banner-strip warn" role="status" data-testid="reconnect-banner">
@@ -256,50 +565,60 @@ export function WorkbenchShell() {
 				</div>
 			) : null}
 
-			<div className="workbench">
-				<Sidebar
-					onOpenSession={handleOpenSession}
-					onNewSession={(ws, name) => void handleNewSession(ws, name)}
+			{layoutDiagnostics.length > 0 ? (
+				<div className="banner-strip warn" role="alert" data-testid="layout-diagnostics-banner">
+					<span>
+						{t("layout.diagnosticsBanner", {
+							message: layoutDiagnostics.map((d) => `${d.id}: ${d.message}`).join(" · "),
+						})}
+					</span>
+					{useCustomLayout ? (
+						<button
+							type="button"
+							className="btn btn-sec"
+							onClick={handleEscapeLayout}
+						>
+							{t("layout.escapeReset")}
+						</button>
+					) : null}
+				</div>
+			) : null}
+
+			{useCustomLayout ? (
+				<DesktopLayoutRenderer
+					document={activeDocument}
+					interaction={layoutInteraction}
+					renderBuiltin={renderBuiltin}
+					onResizeNode={resizeNode}
+					onSelectStackChild={setStackActive}
+					onRunHostCommand={handleRunHostCommand}
 				/>
-
-				<main className="stage" data-testid="web-stage">
-					<TabBar
-						onSelectTab={handleSelectTab}
-						onCloseTab={handleCloseTab}
-						onNewTab={handleNewTab}
+			) : (
+				<div className="workbench">
+					<Sidebar
+						onOpenSession={handleOpenSession}
+						onNewSession={(ws, name) => void handleNewSession(ws, name)}
+						onOpenSettings={onOpenSettings}
 					/>
 
-					{activeTab?.kind === "session" ? (
-						<CockpitView />
-					) : activeTab?.kind === "file" && activeTab.filePath ? (
-						<FileEditorView
-							key={`${activeTab.workspaceId}:${activeTab.filePath}`}
-							workspaceId={activeTab.workspaceId}
-							filePath={activeTab.filePath}
+					<main className="stage" data-testid="web-stage">
+						<TabBar
+							onSelectTab={handleSelectTab}
+							onCloseTab={handleCloseTab}
+							onNewTab={handleNewTab}
 						/>
-					) : activeTab?.kind === "changes" ? (
-						<ChangesView
-							key={`${activeTab.workspaceId}:${activeTab.diffPath ?? "*"}`}
-							workspaceId={activeTab.workspaceId}
-							diffPath={activeTab.diffPath}
-						/>
-					) : (
-						<LaunchpadView
-							workspaceId={activeTab?.workspaceId ?? activeWorkspaceId}
-							workspaceName={activeTab?.workspaceName ?? activeWorkspaceName}
-							onLaunchPrompt={handleLaunchPrompt}
-						/>
-					)}
-				</main>
+						{renderStageContent()}
+					</main>
 
-				{inspectorOpen ? (
-					<Inspector
-						onOpenFile={handleOpenFile}
-						onOpenChanges={handleOpenChanges}
-						onOpenForkedSession={handleOpenForkedSession}
-					/>
-				) : null}
-			</div>
+					{inspectorOpen ? (
+						<Inspector
+							onOpenFile={handleOpenFile}
+							onOpenChanges={handleOpenChanges}
+							onOpenForkedSession={handleOpenForkedSession}
+						/>
+					) : null}
+				</div>
+			)}
 		</div>
 	);
 }

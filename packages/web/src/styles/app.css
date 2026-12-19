@@ -2357,3 +2357,125 @@ select:focus-visible {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* =========================================================================
+   T-004: Composable Desktop Layout Engine & Sandboxed Web ModFrame
+   ========================================================================= */
+
+.layout-root {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+.layout-node {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.layout-node-row {
+  flex-direction: row;
+}
+
+.layout-node-column {
+  flex-direction: column;
+}
+
+.layout-splitter {
+  flex-shrink: 0;
+  background: var(--border);
+  position: relative;
+  z-index: 4;
+}
+
+.layout-splitter-v {
+  width: 5px;
+  cursor: col-resize;
+  background: transparent;
+  border-left: 1px solid var(--border);
+}
+
+.layout-splitter-h {
+  height: 5px;
+  cursor: row-resize;
+  background: transparent;
+  border-top: 1px solid var(--border);
+}
+
+.layout-splitter:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.layout-splitter:focus-visible {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.drag-iframe-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  cursor: col-resize;
+  background: transparent;
+}
+
+.mod-frame-shell {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--s1);
+}
+
+.mod-iframe {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: transparent;
+}
+
+.mod-fallback {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  color: var(--fg2);
+  font-size: 13px;
+}
+
+.layout-float {
+  position: absolute;
+  z-index: 20;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--s1);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}

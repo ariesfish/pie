@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import {
@@ -20,6 +20,7 @@ import { useShellUiStore } from "../stores/shell-ui-store";
 import { useTabsStore, type TabItem } from "../stores/tabs-store";
 import { ChangesView } from "./ChangesView";
 import { CockpitView } from "./CockpitView";
+import { CommandPalette } from "./CommandPalette";
 import { FileEditorView } from "./FileEditorView";
 import {
 	ActivityInspectorPanel,
@@ -31,14 +32,10 @@ import {
 	UsageInspectorPanel,
 } from "./Inspector";
 import { LaunchpadView } from "./LaunchpadView";
+import { SettingsModal } from "./SettingsModal";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TopBar } from "./TopBar";
-
-export interface WorkbenchShellProps {
-	onOpenCommandPalette?: () => void;
-	onOpenSettings?: () => void;
-}
 
 function eventToShortcut(ev: KeyboardEvent): string | null {
 	const parts: string[] = [];
@@ -52,12 +49,11 @@ function eventToShortcut(ev: KeyboardEvent): string | null {
 	return normalizeShortcut(parts.join("+"));
 }
 
-export function WorkbenchShell({
-	onOpenCommandPalette,
-	onOpenSettings,
-}: WorkbenchShellProps = {}) {
+export function WorkbenchShell() {
 	const { t } = useTranslation();
 	const inspectorOpen = useShellUiStore((s) => s.inspectorOpen);
+	const [paletteOpen, setPaletteOpen] = useState(false);
+	const [settingsOpen, setSettingsOpen] = useState(false);
 
 	const status = useDaemonStore((s) => s.status);
 	const conn = useDaemonStore((s) => s.conn);
@@ -153,7 +149,8 @@ export function WorkbenchShell({
 		activeTab?.workspaceId,
 	]);
 
-	// Capture-phase unbindable Ctrl+Alt+Shift+Escape recovery + custom layout keybindings.
+	// Global Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+, (Settings),
+	// capture-phase unbindable Ctrl+Alt+Shift+Escape recovery, and layout keybindings.
 	useEffect(() => {
 		const onKeyDownCapture = (ev: KeyboardEvent) => {
 			if (isEscapeShortcutEvent(ev)) {
@@ -161,6 +158,22 @@ export function WorkbenchShell({
 				ev.stopPropagation();
 				void escapeToCoding(conn, activeWorkspaceId);
 				return;
+			}
+
+			if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey) {
+				const lower = ev.key.toLowerCase();
+				if (lower === "k") {
+					ev.preventDefault();
+					setSettingsOpen(false);
+					setPaletteOpen((v) => !v);
+					return;
+				}
+				if (lower === ",") {
+					ev.preventDefault();
+					setPaletteOpen(false);
+					setSettingsOpen((v) => !v);
+					return;
+				}
 			}
 
 			if (isEditableElement(ev.target)) return;
@@ -420,12 +433,22 @@ export function WorkbenchShell({
 		);
 	};
 
+	const openCommandPalette = useCallback(() => {
+		setSettingsOpen(false);
+		setPaletteOpen(true);
+	}, []);
+
+	const openSettings = useCallback(() => {
+		setPaletteOpen(false);
+		setSettingsOpen(true);
+	}, []);
+
 	const renderBuiltin = (kind: BuiltinBlockKind) => {
 		switch (kind) {
 			case "workspace_header":
 				return (
 					<TopBar
-						onOpenCommandPalette={onOpenCommandPalette}
+						onOpenCommandPalette={openCommandPalette}
 						onSelectLayout={handleSelectLayout}
 						onEscapeLayout={handleEscapeLayout}
 					/>
@@ -435,7 +458,7 @@ export function WorkbenchShell({
 					<Sidebar
 						onOpenSession={handleOpenSession}
 						onNewSession={(ws, name) => void handleNewSession(ws, name)}
-						onOpenSettings={onOpenSettings}
+						onOpenSettings={openSettings}
 					/>
 				);
 			case "split_workspace":
@@ -535,7 +558,7 @@ export function WorkbenchShell({
 		<div className="app-shell" data-testid="web-workbench">
 			{!customHasHeader ? (
 				<TopBar
-					onOpenCommandPalette={onOpenCommandPalette}
+					onOpenCommandPalette={openCommandPalette}
 					onSelectLayout={handleSelectLayout}
 					onEscapeLayout={handleEscapeLayout}
 				/>
@@ -598,7 +621,7 @@ export function WorkbenchShell({
 					<Sidebar
 						onOpenSession={handleOpenSession}
 						onNewSession={(ws, name) => void handleNewSession(ws, name)}
-						onOpenSettings={onOpenSettings}
+						onOpenSettings={openSettings}
 					/>
 
 					<main className="stage" data-testid="web-stage">
@@ -619,6 +642,18 @@ export function WorkbenchShell({
 					) : null}
 				</div>
 			)}
+
+			<CommandPalette
+				open={paletteOpen}
+				onClose={() => setPaletteOpen(false)}
+				onNewSession={(ws, name) => void handleNewSession(ws, name)}
+				onOpenSession={handleOpenSession}
+				onSelectLayout={handleSelectLayout}
+				onEscapeLayout={handleEscapeLayout}
+				onOpenSettings={openSettings}
+			/>
+
+			<SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 		</div>
 	);
 }

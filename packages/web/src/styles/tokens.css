@@ -32,6 +32,7 @@
   --dock-bg: #111622;
   --user-bg: #161E2E;
   --grid-dot: rgba(148, 163, 184, 0.08);
+  --backdrop: rgba(4, 6, 10, 0.62);
 }
 
 :root[data-theme="emerald"] {
@@ -62,6 +63,7 @@
   --dock-bg: #101917;
   --user-bg: #14221E;
   --grid-dot: rgba(130, 154, 145, 0.09);
+  --backdrop: rgba(4, 8, 7, 0.62);
 }
 
 :root[data-theme="violet"] {
@@ -92,6 +94,7 @@
   --dock-bg: #131123;
   --user-bg: #1A1731;
   --grid-dot: rgba(167, 139, 250, 0.08);
+  --backdrop: rgba(6, 5, 12, 0.64);
 }
 
 :root[data-theme="precisionLight"] {
@@ -123,6 +126,7 @@
   --dock-bg: #FFFFFF;
   --user-bg: #F1F5FB;
   --grid-dot: rgba(15, 23, 42, 0.06);
+  --backdrop: rgba(15, 23, 42, 0.42);
 }
 
 :root[data-theme="warmPaper"] {
@@ -154,4 +158,5 @@
   --dock-bg: #FFFDF9;
   --user-bg: #EFE9DF;
   --grid-dot: rgba(30, 27, 24, 0.06);
+  --backdrop: rgba(30, 27, 24, 0.42);
 }

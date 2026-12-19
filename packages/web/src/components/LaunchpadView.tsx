@@ -134,7 +134,7 @@ export function LaunchpadView({
 						<span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
 							<Sparkles size={11} />
 							{selectedModel
-								? `${selectedModel.provider}/${selectedModel.id}`
+								? selectedModel.name || selectedModel.id
 								: t("launchpad.modelsCount", { count: models.length })}
 						</span>
 					</div>
@@ -174,6 +174,7 @@ export function LaunchpadView({
 				currentModel={selectedModel}
 				thinkingLevel={thinking}
 				contextUsage={null}
+				showContextRing={true}
 				slashCommands={slashCommands}
 				onSend={(msg, imgs) => runLaunch(msg, imgs)}
 				onSlashCommand={handleLaunchSlash}

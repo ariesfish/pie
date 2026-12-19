@@ -31,6 +31,19 @@ export function App() {
 		}
 	}, [initial]);
 
+	// Release daemon WebSocket cleanly on tab unload/reload so session write locks clear immediately.
+	useEffect(() => {
+		const onBeforeUnload = () => {
+			try {
+				useDaemonStore.getState().conn?.close();
+			} catch {
+				// Ignore unload close errors.
+			}
+		};
+		window.addEventListener("beforeunload", onBeforeUnload);
+		return () => window.removeEventListener("beforeunload", onBeforeUnload);
+	}, []);
+
 	// Keys 1..5 switch among the 5 DESIGN.md v2.0 themes when not typing in an input.
 	useEffect(() => {
 		const onKeyDown = (ev: KeyboardEvent) => {

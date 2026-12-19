@@ -34,6 +34,8 @@ export interface CommandDockProps {
 	currentModel: ModelRef | null;
 	thinkingLevel: ThinkingLevel;
 	contextUsage: ContextUsage | null;
+	/** Show circular context-window ring gauge (defaults to true in Cockpit sessions). */
+	showContextRing?: boolean;
 	queues?: { steering: string[]; followUp: string[] };
 	slashCommands?: readonly SlashCommandItem[];
 	onSend: (message: string, images: Array<{ data: string; mimeType: string }>) => void | Promise<void>;
@@ -90,6 +92,7 @@ export function CommandDock({
 	currentModel,
 	thinkingLevel,
 	contextUsage,
+	showContextRing = true,
 	queues,
 	slashCommands = [],
 	onSend,
@@ -253,11 +256,33 @@ export function CommandDock({
 		}
 	};
 
+	const matchedCatalogModel = useMemo(
+		() =>
+			currentModel
+				? models.find(
+						(m) => m.provider === currentModel.provider && m.id === currentModel.id,
+					) ?? null
+				: null,
+		[currentModel, models],
+	);
 	const modelKey = currentModel ? `${currentModel.provider}::${currentModel.id}` : "";
-	const ctxPct =
-		contextUsage?.percent !== null && contextUsage?.percent !== undefined
-			? Math.max(0, Math.min(100, Math.round(contextUsage.percent)))
-			: null;
+	const hasCtxPercent =
+		contextUsage?.percent !== null && contextUsage?.percent !== undefined;
+	const ctxPct = hasCtxPercent
+		? Math.max(0, Math.min(100, Math.round(contextUsage!.percent!)))
+		: 0;
+	const fmtTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+	const ctxWindowTotal = contextUsage?.contextWindow ?? matchedCatalogModel?.contextWindow ?? null;
+	const ctxTooltip =
+		contextUsage && contextUsage.tokens !== null && contextUsage.contextWindow
+			? `${t("dock.contextMeterLabel")}: ${ctxPct}% (${fmtTok(contextUsage.tokens)} / ${fmtTok(contextUsage.contextWindow)} tokens)`
+			: ctxWindowTotal
+				? `${t("dock.contextMeterLabel")}: 0% (0 / ${fmtTok(ctxWindowTotal)} tokens)`
+				: `${t("dock.contextMeterLabel")}: ${ctxPct}%`;
+	const ringRadius = 9.5;
+	const ringCircumference = 2 * Math.PI * ringRadius;
+	const ringDashOffset = ringCircumference * (1 - ctxPct / 100);
+	const ringToneClass = ctxPct >= 90 ? "bad" : ctxPct >= 75 ? "warn" : "normal";
 
 	return (
 		<div className="dock-wrap">
@@ -395,8 +420,9 @@ export function CommandDock({
 							</button>
 
 							<select
-								className="dock-select mono"
+								className="dock-select dock-model-select"
 								aria-label={t("dock.modelLabel")}
+								title={matchedCatalogModel?.name || currentModel?.name || currentModel?.id || t("dock.modelLabel")}
 								data-testid="dock-model-select"
 								value={modelKey}
 								disabled={disabled || !onSelectModel || models.length === 0}
@@ -411,10 +437,7 @@ export function CommandDock({
 								{!modelKey ? (
 									<option value="">{t("dock.defaultModel")}</option>
 								) : null}
-								{currentModel &&
-								!models.some(
-									(m) => m.provider === currentModel.provider && m.id === currentModel.id,
-								) ? (
+								{currentModel && !matchedCatalogModel ? (
 									<option value={modelKey}>
 										{currentModel.name || currentModel.id}
 									</option>
@@ -434,7 +457,7 @@ export function CommandDock({
 							</select>
 
 							<select
-								className="dock-select mono"
+								className="dock-select dock-thinking-select mono"
 								aria-label={t("dock.thinkingLabel")}
 								title={t("dock.thinkingLabel")}
 								data-testid="dock-thinking-select"
@@ -449,20 +472,40 @@ export function CommandDock({
 								))}
 							</select>
 
-							{ctxPct !== null ? (
+							{showContextRing ? (
 								<span
-									className="ctx-meter mono"
+									className={`ctx-ring-badge ${ringToneClass}`}
 									role="progressbar"
-									aria-label={t("dock.contextMeterLabel")}
+									aria-label={ctxTooltip}
 									aria-valuemin={0}
 									aria-valuemax={100}
 									aria-valuenow={ctxPct}
+									title={ctxTooltip}
 									data-testid="dock-ctx-meter"
 								>
-									<span>{ctxPct}%</span>
-									<span className="ctx-track">
-										<span className="ctx-fill" style={{ width: `${ctxPct}%` }} />
-									</span>
+									<svg
+										className="ctx-ring-svg"
+										width="22"
+										height="22"
+										viewBox="0 0 24 24"
+										aria-hidden="true"
+									>
+										<circle
+											className="ctx-ring-track"
+											cx="12"
+											cy="12"
+											r={ringRadius}
+										/>
+										<circle
+											className="ctx-ring-fill"
+											cx="12"
+											cy="12"
+											r={ringRadius}
+											strokeDasharray={ringCircumference}
+											strokeDashoffset={ringDashOffset}
+										/>
+									</svg>
+									<span className="ctx-ring-pct mono">{ctxPct}%</span>
 								</span>
 							) : null}
 						</div>

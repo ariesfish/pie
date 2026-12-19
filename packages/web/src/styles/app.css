@@ -1721,37 +1721,65 @@ select:focus-visible {
   background: var(--s0);
   border: 1px solid var(--border);
   color: var(--fg);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  max-width: 210px;
 }
 
-.ctx-meter {
+.dock-model-select {
+  min-width: 190px;
+  max-width: 300px;
+}
+
+.dock-thinking-select {
+  min-width: 78px;
+  max-width: 112px;
+}
+
+.ctx-ring-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
+  gap: 5px;
   height: 26px;
-  border-radius: 6px;
+  padding: 0 8px 0 5px;
+  border-radius: 999px;
   background: var(--s0);
   border: 1px solid var(--border);
+  color: var(--fg2);
   font-size: 12px;
-  color: var(--fg3);
+  cursor: default;
 }
 
-.ctx-track {
-  width: 42px;
-  height: 4px;
-  border-radius: 99px;
-  background: var(--s3);
-  overflow: hidden;
+.ctx-ring-svg {
+  transform: rotate(-90deg);
+  flex-shrink: 0;
 }
 
-.ctx-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 99px;
+.ctx-ring-track {
+  fill: none;
+  stroke: var(--s3);
+  stroke-width: 2.5;
+}
+
+.ctx-ring-fill {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 220ms ease;
+}
+
+.ctx-ring-badge.warn .ctx-ring-fill {
+  stroke: var(--warn);
+}
+
+.ctx-ring-badge.bad .ctx-ring-fill {
+  stroke: var(--bad);
+}
+
+.ctx-ring-pct {
+  font-size: 12px;
+  color: var(--fg2);
 }
 
 .dock-actions {

@@ -234,17 +234,16 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 									</button>
 									<button
 										type="button"
-										className="ws-new-btn"
+										className="icon-btn ws-new-icon"
 										aria-label={`${t("sidebar.newSession")} (${ws.name})`}
-										title={`${t("sidebar.newSession")} (${ws.name})`}
+										title={t("sidebar.newSession")}
 										data-testid={`new-session-${ws.name}`}
 										onClick={() => {
 											setCollapsedWorkspaces((prev) => ({ ...prev, [ws.path]: false }));
 											onNewSession(ws.path, ws.name);
 										}}
 									>
-										<MessageSquarePlus size={12} strokeWidth={1.8} />
-										<span>{t("sidebar.newSession")}</span>
+										<MessageSquarePlus size={14} strokeWidth={1.7} />
 									</button>
 								</div>
 

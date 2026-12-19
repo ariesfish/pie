@@ -360,12 +360,33 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 			const ov = await conn.request("config.overview", {});
 			if (get().conn !== conn) return;
 			const lvl = ov.settings.defaultThinkingLevel;
-			set({
-				defaultModelConfig: {
-					provider: ov.settings.defaultProvider,
-					model: ov.settings.defaultModel,
-					thinkingLevel: lvl && VALID_THINKING.has(lvl) ? (lvl as ThinkingLevel) : undefined,
-				},
+			// Merge configured models.json entries as immediate fallback so names/models
+			// are available even before models.list finishes initializing.
+			const configuredModels: ModelCatalogItem[] = [];
+			for (const prov of ov.models.details) {
+				for (const m of prov.models) {
+					configuredModels.push({
+						provider: prov.id,
+						id: m.id,
+						name: m.name ?? m.id,
+						api: prov.api,
+						contextWindow: m.contextWindow,
+						maxTokens: m.maxTokens,
+					});
+				}
+			}
+			set((s) => {
+				const merged = new Map<string, ModelCatalogItem>();
+				for (const m of configuredModels) merged.set(`${m.provider}::${m.id}`, m);
+				for (const m of s.globalModels) merged.set(`${m.provider}::${m.id}`, m);
+				return {
+					globalModels: [...merged.values()],
+					defaultModelConfig: {
+						provider: ov.settings.defaultProvider,
+						model: ov.settings.defaultModel,
+						thinkingLevel: lvl && VALID_THINKING.has(lvl) ? (lvl as ThinkingLevel) : undefined,
+					},
+				};
 			});
 		} catch {
 			// Best-effort defaults fetch.
@@ -456,12 +477,15 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 				: { workspaceId: workspacePath ?? "" };
 			const res = await conn.request("models.list", args);
 			if (get().conn !== conn) return;
-			set((s) => ({
-				globalModels: res.models.length > 0 ? res.models : s.globalModels,
-				...(workspacePath
-					? { modelsByWorkspace: { ...s.modelsByWorkspace, [workspacePath]: res.models } }
-					: {}),
-			}));
+			set((s) => {
+				const nextGlobal = res.models.length > 0 ? res.models : s.globalModels;
+				return {
+					globalModels: nextGlobal,
+					...(workspacePath && res.models.length > 0
+						? { modelsByWorkspace: { ...s.modelsByWorkspace, [workspacePath]: res.models } }
+						: {}),
+				};
+			});
 		} catch {
 			// Best-effort catalog fetch.
 		}

@@ -19,7 +19,6 @@ import { useLayoutStore } from "../stores/layout-store";
 import { useSessionStore } from "../stores/session-store";
 import { useShellUiStore } from "../stores/shell-ui-store";
 import { useTabsStore, type TabItem } from "../stores/tabs-store";
-import { isThemeId } from "../styles/themes";
 import { ChangesView } from "./ChangesView";
 import { CockpitView } from "./CockpitView";
 import { CommandPalette } from "./CommandPalette";
@@ -66,7 +65,6 @@ export function WorkbenchShell() {
 	const activeWorkspaceName = useDaemonStore((s) => s.activeWorkspaceName);
 	const selectWorkspace = useDaemonStore((s) => s.selectWorkspace);
 	const createSession = useDaemonStore((s) => s.createSession);
-	const renameSession = useDaemonStore((s) => s.renameSession);
 	const refreshModels = useDaemonStore((s) => s.refreshModels);
 	const refreshCommands = useDaemonStore((s) => s.refreshCommands);
 	const connect = useDaemonStore((s) => s.connect);
@@ -427,60 +425,9 @@ export function WorkbenchShell() {
 
 	const handleSlashCommand = useCallback(
 		async (parsed: ParsedSlashInput): Promise<boolean> => {
-			const daemon = useDaemonStore.getState();
 			const session = useSessionStore.getState();
-			const ws = session.activeWorkspaceId ?? daemon.activeWorkspaceId;
-			const wsModels = ws ? daemon.modelsByWorkspace[ws] : undefined;
-			const models = wsModels && wsModels.length > 0 ? wsModels : daemon.globalModels;
 
 			switch (parsed.name) {
-				case "model": {
-					const q = parsed.arg.toLowerCase();
-					if (!q) {
-						const sample = models
-							.slice(0, 6)
-							.map((m) => `${m.provider}/${m.id}`)
-							.join(", ");
-						setStatusNotice(
-							t("cockpit.slashModelList", { count: models.length, sample: sample || "—" }),
-						);
-						return true;
-					}
-					const match = models.find(
-						(m) =>
-							`${m.provider}/${m.id}`.toLowerCase() === q ||
-							m.id.toLowerCase() === q ||
-							`${m.provider}/${m.id}`.toLowerCase().includes(q) ||
-							(m.name ?? "").toLowerCase().includes(q),
-					);
-					if (!match) {
-						const sample = models
-							.slice(0, 5)
-							.map((m) => `${m.provider}/${m.id}`)
-							.join(", ");
-						setStatusNotice(t("cockpit.slashModelNotFound", { query: parsed.arg, sample }));
-						return true;
-					}
-					if (conn && session.activeSessionId) {
-						await setModel(conn, match);
-						setStatusNotice(
-							t("cockpit.slashModelSwitched", { model: `${match.provider}/${match.id}` }),
-						);
-					}
-					return true;
-				}
-				case "thinking": {
-					const lvl = parsed.arg.toLowerCase() as ThinkingLevel;
-					if (!["off", "minimal", "low", "medium", "high", "xhigh"].includes(lvl)) {
-						setStatusNotice(t("cockpit.slashThinkingInvalid"));
-						return true;
-					}
-					if (conn && session.activeSessionId) {
-						await setThinkingLevel(conn, lvl);
-						setStatusNotice(t("cockpit.slashThinkingSwitched", { level: lvl }));
-					}
-					return true;
-				}
 				case "compact": {
 					if (conn && session.activeSessionId) {
 						setStatusNotice(t("cockpit.slashCompacting"));
@@ -495,19 +442,6 @@ export function WorkbenchShell() {
 					}
 					return true;
 				}
-				case "new": {
-					if (ws) {
-						openLaunchpadTab(ws, daemon.activeWorkspaceName ?? ws);
-					}
-					return true;
-				}
-				case "rename": {
-					if (session.activeSessionId) {
-						await renameSession(session.activeSessionId, parsed.arg);
-						setStatusNotice(t("cockpit.slashRenamed"));
-					}
-					return true;
-				}
 				case "clear": {
 					if (conn && session.activeSessionId) {
 						await clearQueues(conn);
@@ -515,46 +449,11 @@ export function WorkbenchShell() {
 					}
 					return true;
 				}
-				case "settings": {
-					openSettings();
-					return true;
-				}
-				case "theme": {
-					const target = parsed.arg.trim();
-					if (isThemeId(target)) {
-						useShellUiStore.getState().setTheme(target);
-						setStatusNotice(t("cockpit.slashThemeSwitched", { theme: target }));
-					} else {
-						setPaletteOpen(true);
-					}
-					return true;
-				}
-				case "layout": {
-					const target = parsed.arg.trim();
-					if (target && conn && ws) {
-						await selectLayout(conn, ws, target);
-						setStatusNotice(t("cockpit.slashLayoutSwitched", { layout: target }));
-					} else {
-						setPaletteOpen(true);
-					}
-					return true;
-				}
 				default:
 					return false;
 			}
 		},
-		[
-			clearQueues,
-			conn,
-			openLaunchpadTab,
-			openSettings,
-			renameSession,
-			selectLayout,
-			setModel,
-			setStatusNotice,
-			setThinkingLevel,
-			t,
-		],
+		[clearQueues, conn, setStatusNotice, t],
 	);
 
 	const renderStageContent = () => {

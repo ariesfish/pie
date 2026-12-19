@@ -342,11 +342,11 @@ try {
 		await new Promise((r) => setTimeout(r, 200));
 		assert((await page.locator(".tab-ws-badge").count()) >= 2, "cross-workspace tab badges missing");
 
-		// Verify slash command autocomplete menu & host-intercepted /model
-		await page.getByTestId("dock-input").fill("/mod");
+		// Verify slash command autocomplete menu & host-intercepted /clear
+		await page.getByTestId("dock-input").fill("/cl");
 		await page.getByTestId("slash-command-menu").waitFor({ timeout: 5_000 });
-		await page.getByTestId("slash-item-model").waitFor({ timeout: 5_000 });
-		await page.getByTestId("dock-input").fill("/model");
+		await page.getByTestId("slash-item-clear").waitFor({ timeout: 5_000 });
+		await page.getByTestId("dock-input").fill("/clear");
 		await page.keyboard.press("Escape");
 		await page.keyboard.press("Enter");
 		await page.getByTestId("status-notice").waitFor({ timeout: 5_000 });

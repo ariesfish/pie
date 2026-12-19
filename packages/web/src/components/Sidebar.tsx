@@ -350,18 +350,20 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 					>
 						<span>{t("sidebar.renameSession")}</span>
 					</button>
-					<button
-						type="button"
-						role="menuitem"
-						className="menu-item"
-						onClick={() => {
-							const id = contextMenu.session.sessionId;
-							setContextMenu(null);
-							void renameSession(id, "");
-						}}
-					>
-						<span>{t("sidebar.clearSessionName")}</span>
-					</button>
+					{contextMenu.session.name?.trim() ? (
+						<button
+							type="button"
+							role="menuitem"
+							className="menu-item"
+							onClick={() => {
+								const id = contextMenu.session.sessionId;
+								setContextMenu(null);
+								void renameSession(id, "");
+							}}
+						>
+							<span>{t("sidebar.clearSessionName")}</span>
+						</button>
+					) : null}
 					<div className="menu-divider" role="separator" />
 					<button
 						type="button"

@@ -134,11 +134,9 @@ function ReasoningBlock({
 function LiveActivityIndicator({
 	phase,
 	startedAt,
-	modelLabel,
 }: {
 	phase: LivePhase;
 	startedAt: number | null;
-	modelLabel: string | null;
 }) {
 	const { t } = useTranslation();
 	const [now, setNow] = useState(() => Date.now());
@@ -164,7 +162,6 @@ function LiveActivityIndicator({
 			<span className="live-activity-left">
 				<span className="pulse-dot live-pulse" aria-hidden="true" />
 				<span>{label}</span>
-				{modelLabel ? <span className="chip neutral mono">{modelLabel}</span> : null}
 			</span>
 			<span className="mono" style={{ color: "var(--fg3)" }}>
 				{elapsedSec}s
@@ -632,8 +629,6 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 			(e.message.role === "user" || e.message.role === "assistant"),
 	);
 
-	const modelLabel = model ? model.name || `${model.provider}/${model.id}` : null;
-
 	return (
 		<div className="cockpit-wrap" data-testid="cockpit-view">
 			<div className="stream-scroll" ref={scrollRef}>
@@ -745,11 +740,7 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 					) : null}
 
 					{isStreaming ? (
-						<LiveActivityIndicator
-							phase={livePhase}
-							startedAt={streamStartedAt}
-							modelLabel={modelLabel}
-						/>
+						<LiveActivityIndicator phase={livePhase} startedAt={streamStartedAt} />
 					) : null}
 
 					{isCompacting ? (

@@ -4,20 +4,17 @@ export interface SlashCommandItem {
 	name: string;
 	description?: string;
 	source: SlashCommandSource;
-	/** Optional argument hint, e.g. `<level>` or `[query]`. */
+	/** Optional argument hint, e.g. `[instructions]`. */
 	argHint?: string;
 }
 
+/**
+ * Only session-level actions without dedicated UI chrome remain built-in.
+ * Model, thinking, theme, layout, settings, new chat, and rename live in the UI.
+ */
 export const BUILTIN_SLASH_COMMANDS: readonly SlashCommandItem[] = [
-	{ name: "model", argHint: "[query]", description: "Switch active model or open model list", source: "builtin" },
-	{ name: "thinking", argHint: "<off|minimal|low|medium|high|xhigh>", description: "Set reasoning / thinking level", source: "builtin" },
 	{ name: "compact", argHint: "[instructions]", description: "Compact session context window", source: "builtin" },
-	{ name: "new", description: "Open a new task tab", source: "builtin" },
-	{ name: "rename", argHint: "<name>", description: "Rename current session (blank clears)", source: "builtin" },
 	{ name: "clear", description: "Clear queued steering/follow-up messages", source: "builtin" },
-	{ name: "theme", argHint: "<obsidian|emerald|violet|precisionLight|warmPaper>", description: "Switch UI theme", source: "builtin" },
-	{ name: "layout", argHint: "<coding|assistant|id>", description: "Switch desktop layout", source: "builtin" },
-	{ name: "settings", description: "Open Settings modal", source: "builtin" },
 ];
 
 export interface ParsedSlashInput {
@@ -26,10 +23,6 @@ export interface ParsedSlashInput {
 	raw: string;
 }
 
-/**
- * Parse a leading `/command [arg]` draft. Returns null if the message does not
- * start with a slash command token.
- */
 export function parseSlashInput(raw: string): ParsedSlashInput | null {
 	const trimmed = raw.trim();
 	if (!trimmed.startsWith("/")) return null;
@@ -42,10 +35,6 @@ export function parseSlashInput(raw: string): ParsedSlashInput | null {
 	};
 }
 
-/**
- * Extract the command token currently being typed for autocomplete popover.
- * Only activates while the user is typing the first token on a single line.
- */
 export function extractSlashQuery(draft: string): string | null {
 	if (!draft.startsWith("/")) return null;
 	if (draft.includes("\n") || draft.includes(" ")) return null;

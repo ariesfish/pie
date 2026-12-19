@@ -108,25 +108,6 @@ export function LaunchpadView({
 	};
 
 	const handleLaunchSlash = async (parsed: ParsedSlashInput): Promise<boolean> => {
-		if (parsed.name === "model" && parsed.arg) {
-			const q = parsed.arg.toLowerCase();
-			const match = models.find(
-				(m) =>
-					`${m.provider}/${m.id}`.toLowerCase().includes(q) ||
-					(m.name ?? "").toLowerCase().includes(q),
-			);
-			if (match) {
-				setPickedModel(match);
-				return true;
-			}
-		}
-		if (parsed.name === "thinking" && parsed.arg) {
-			const lvl = parsed.arg.toLowerCase() as ThinkingLevel;
-			if (["off", "minimal", "low", "medium", "high", "xhigh"].includes(lvl)) {
-				setPickedThinking(lvl);
-				return true;
-			}
-		}
 		if (onSlashCommand) return onSlashCommand(parsed);
 		return false;
 	};

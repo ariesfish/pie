@@ -5,28 +5,20 @@ import type { ModelRef, SessionListItem, ThinkingLevel } from "@pie/protocol";
 
 import { useDaemonStore } from "../stores/daemon-store";
 import { useSessionStore } from "../stores/session-store";
-import { useShellUiStore, type InspectorMode } from "../stores/shell-ui-store";
+import { useShellUiStore } from "../stores/shell-ui-store";
 import { useTabsStore, type TabItem } from "../stores/tabs-store";
+import { ChangesView } from "./ChangesView";
 import { CockpitView } from "./CockpitView";
+import { FileEditorView } from "./FileEditorView";
+import { Inspector } from "./Inspector";
 import { LaunchpadView } from "./LaunchpadView";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TopBar } from "./TopBar";
 
-const INSPECTOR_MODES: readonly InspectorMode[] = [
-	"files",
-	"changes",
-	"history",
-	"resources",
-	"usage",
-	"activity",
-];
-
 export function WorkbenchShell() {
 	const { t } = useTranslation();
 	const inspectorOpen = useShellUiStore((s) => s.inspectorOpen);
-	const inspectorMode = useShellUiStore((s) => s.inspectorMode);
-	const setInspectorMode = useShellUiStore((s) => s.setInspectorMode);
 
 	const status = useDaemonStore((s) => s.status);
 	const conn = useDaemonStore((s) => s.conn);
@@ -44,6 +36,8 @@ export function WorkbenchShell() {
 	const activeTabId = useTabsStore((s) => s.activeTabId);
 	const openSessionTab = useTabsStore((s) => s.openSessionTab);
 	const openLaunchpadTab = useTabsStore((s) => s.openLaunchpadTab);
+	const openFileTab = useTabsStore((s) => s.openFileTab);
+	const openChangesTab = useTabsStore((s) => s.openChangesTab);
 	const activateTab = useTabsStore((s) => s.activateTab);
 	const closeTab = useTabsStore((s) => s.closeTab);
 	const replaceTabWithSession = useTabsStore((s) => s.replaceTabWithSession);
@@ -196,6 +190,34 @@ export function WorkbenchShell() {
 		openLaunchpadTab(activeWorkspaceId, activeWorkspaceName ?? activeWorkspaceId);
 	}, [activeWorkspaceId, activeWorkspaceName, openLaunchpadTab]);
 
+	const handleOpenFile = useCallback(
+		(workspaceId: string, workspaceName: string, filePath: string) => {
+			openFileTab({ workspaceId, workspaceName, filePath });
+		},
+		[openFileTab],
+	);
+
+	const handleOpenChanges = useCallback(
+		(workspaceId: string, workspaceName: string, diffPath?: string) => {
+			openChangesTab({ workspaceId, workspaceName, diffPath });
+		},
+		[openChangesTab],
+	);
+
+	const handleOpenForkedSession = useCallback(
+		(workspaceId: string, sessionId: string, sessionFile?: string) => {
+			const ws = useDaemonStore.getState().workspaces.find((w) => w.path === workspaceId);
+			openSessionTab({
+				workspaceId,
+				workspaceName: ws?.name ?? workspaceId,
+				sessionId,
+				sessionPath: sessionFile,
+				title: t("inspector.tree.forkTabTitle", { id: sessionId.slice(0, 6) }),
+			});
+		},
+		[openSessionTab, t],
+	);
+
 	const showReconnectBanner =
 		status === "disconnected" || status === "failed" || status === "connecting";
 
@@ -249,6 +271,18 @@ export function WorkbenchShell() {
 
 					{activeTab?.kind === "session" ? (
 						<CockpitView />
+					) : activeTab?.kind === "file" && activeTab.filePath ? (
+						<FileEditorView
+							key={`${activeTab.workspaceId}:${activeTab.filePath}`}
+							workspaceId={activeTab.workspaceId}
+							filePath={activeTab.filePath}
+						/>
+					) : activeTab?.kind === "changes" ? (
+						<ChangesView
+							key={`${activeTab.workspaceId}:${activeTab.diffPath ?? "*"}`}
+							workspaceId={activeTab.workspaceId}
+							diffPath={activeTab.diffPath}
+						/>
 					) : (
 						<LaunchpadView
 							workspaceId={activeTab?.workspaceId ?? activeWorkspaceId}
@@ -259,40 +293,11 @@ export function WorkbenchShell() {
 				</main>
 
 				{inspectorOpen ? (
-					<aside className="inspector" data-testid="web-inspector">
-						<div className="insp-head">
-							<span>{t("inspector.title")}</span>
-							<span className="mono insp-subtitle">{t("inspector.subtitle")}</span>
-						</div>
-						<div className="insp-seg mono" role="tablist" aria-label={t("inspector.tablistLabel")}>
-							{INSPECTOR_MODES.map((mode) => (
-								<button
-									key={mode}
-									id={`insp-tab-${mode}`}
-									type="button"
-									role="tab"
-									aria-selected={inspectorMode === mode}
-									aria-controls={`insp-panel-${mode}`}
-									className={`seg-btn${inspectorMode === mode ? " active" : ""}`}
-									onClick={() => setInspectorMode(mode)}
-								>
-									{t(`inspector.modes.${mode}`)}
-								</button>
-							))}
-						</div>
-						<div
-							id={`insp-panel-${inspectorMode}`}
-							role="tabpanel"
-							aria-labelledby={`insp-tab-${inspectorMode}`}
-							className="insp-body"
-						>
-							<div className="insp-placeholder">
-								{t("inspector.placeholder", {
-									mode: t(`inspector.modes.${inspectorMode}`),
-								})}
-							</div>
-						</div>
-					</aside>
+					<Inspector
+						onOpenFile={handleOpenFile}
+						onOpenChanges={handleOpenChanges}
+						onOpenForkedSession={handleOpenForkedSession}
+					/>
 				) : null}
 			</div>
 		</div>

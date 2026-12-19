@@ -101,6 +101,7 @@ interface DaemonState {
 		opts?: { name?: string; model?: ModelRef; thinkingLevel?: ThinkingLevel },
 	) => Promise<{ sessionId: string; sessionFile?: string } | null>;
 	renameSession: (sessionId: string, name: string) => Promise<void>;
+	clearActivityLog: () => void;
 }
 
 export const useDaemonStore = create<DaemonState>((set, get) => ({
@@ -344,6 +345,7 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 
 			void get().refreshSessions(opened.path);
 			void get().refreshModels(opened.path);
+			void conn.request("fs.watch", { workspaceId: opened.path }).catch(() => {});
 			void conn
 				.request("resources.overview", { workspaceId: opened.path })
 				.then((res) => {
@@ -437,5 +439,9 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 		} catch (err) {
 			set({ errorKind: "connect", error: err instanceof Error ? err.message : String(err) });
 		}
+	},
+
+	clearActivityLog() {
+		set({ activityLog: [] });
 	},
 }));

@@ -1815,3 +1815,545 @@ select:focus-visible {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* =========================================================================
+   T-003: Resizable 6-Mode Inspector, CodeMirror 6 CAS Editor & Unified/Split Diff
+   ========================================================================= */
+
+.insp-resize-handle {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  border-left: 1px solid var(--border);
+  position: relative;
+}
+
+.insp-resize-handle:hover {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+}
+
+.insp-resize-handle:focus-visible {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.inspector {
+  border-left: 0;
+}
+
+.insp-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.insp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fs-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--fg2);
+  cursor: pointer;
+  text-align: left;
+}
+
+.fs-row:hover {
+  background: var(--s2);
+  color: var(--fg);
+}
+
+.fs-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-badge {
+  min-width: 20px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--s2);
+  color: var(--fg2);
+}
+
+.git-badge.add {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.git-badge.del {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.git-badge.mod {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.tree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tree-node {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--fg2);
+  background: var(--s0);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--border-strong);
+}
+
+.tree-node.on-path {
+  border-left-color: var(--accent);
+}
+
+.tree-node.active {
+  background: var(--s2);
+  color: var(--fg);
+  border-color: var(--border-strong);
+  border-left-color: var(--accent);
+}
+
+.tree-node-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tree-node-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-node-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--s0);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mini-btn:hover:not(:disabled) {
+  background: var(--s2);
+  border-color: var(--accent-ring);
+}
+
+.mini-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.mini-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Usage metric cards (DESIGN.md v2.0 / agentic-v2.html) */
+.metric-card {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--s0);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.metric-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.metric-label {
+  font-size: 12px;
+  color: var(--fg3);
+  font-weight: 500;
+}
+
+.metric-val {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.meter-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--s2);
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 99px;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mini-stat {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--s1);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mini-k {
+  font-size: 12px;
+  color: var(--fg3);
+}
+
+.mini-v {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.pkg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pkg-form input[type="text"] {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--s0);
+  color: var(--fg);
+  font-size: 12.5px;
+}
+
+.pkg-form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg2);
+}
+
+.pkg-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--s0);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pkg-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--fg);
+  font-weight: 500;
+  word-break: break-all;
+}
+
+.activity-row {
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--s0);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.activity-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.activity-summary {
+  color: var(--fg3);
+  word-break: break-word;
+}
+
+/* ---------- File Editor Tab (CodeMirror 6 + CAS) ---------- */
+.file-tab-wrap,
+.diff-tab-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--s0);
+}
+
+.sub-toolbar {
+  height: 40px;
+  flex-shrink: 0;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--s1);
+  border-bottom: 1px solid var(--border);
+}
+
+.sub-toolbar-left,
+.sub-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sub-path {
+  font-size: 12.5px;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-host .cm-editor {
+  height: 100%;
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: var(--s0);
+  color: var(--fg);
+}
+
+.editor-host .cm-scroller {
+  overflow: auto;
+}
+
+.editor-host .cm-gutters {
+  background: var(--s1);
+  color: var(--fg3);
+  border-right: 1px solid var(--border);
+}
+
+.editor-host .cm-activeLine {
+  background: var(--accent-glow);
+}
+
+.editor-host .cm-activeLineGutter {
+  background: var(--s2);
+  color: var(--fg);
+}
+
+.md-preview-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px;
+}
+
+.md-preview-col {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+/* ---------- Structured Unified / Split Diff Viewer ---------- */
+.diff-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.diff-file-card {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--s1);
+  overflow: hidden;
+}
+
+.diff-file-head {
+  padding: 8px 12px;
+  background: var(--code);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.diff-hunk-head {
+  padding: 4px 12px;
+  background: var(--s2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--fg3);
+}
+
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.55;
+  background: var(--s0);
+}
+
+.diff-table td {
+  padding: 1px 8px;
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-ln {
+  width: 44px;
+  text-align: right;
+  color: var(--fg3);
+  user-select: none;
+  border-right: 1px solid var(--border);
+}
+
+.diff-sign {
+  width: 18px;
+  text-align: center;
+  user-select: none;
+}
+
+.diff-row-add {
+  background: var(--ok-soft);
+  color: var(--fg);
+}
+
+.diff-row-add .diff-sign {
+  color: var(--ok);
+}
+
+.diff-row-del {
+  background: var(--bad-soft);
+  color: var(--fg);
+}
+
+.diff-row-del .diff-sign {
+  color: var(--bad);
+}
+
+.diff-inline-add {
+  background: var(--ok);
+  color: var(--on-accent);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.diff-inline-del {
+  background: var(--bad);
+  color: var(--on-accent);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.diff-fold-btn {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--s2);
+  color: var(--fg2);
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.diff-fold-btn:hover {
+  color: var(--fg);
+  background: var(--s3);
+}
+
+.diff-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--s0);
+}
+
+.diff-split-cell {
+  display: grid;
+  grid-template-columns: 44px 18px minmax(0, 1fr);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.diff-split-cell + .diff-split-cell {
+  border-left: 1px solid var(--border);
+}
+
+.diff-split-cell > span {
+  padding: 1px 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

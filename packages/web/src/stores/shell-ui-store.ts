@@ -18,10 +18,12 @@ interface ShellUiState {
 	theme: ThemeId;
 	inspectorOpen: boolean;
 	inspectorMode: InspectorMode;
+	inspectorWidth: number;
 
 	setTheme: (id: ThemeId, persist?: boolean) => void;
 	toggleInspector: () => void;
 	setInspectorMode: (mode: InspectorMode) => void;
+	setInspectorWidth: (width: number) => void;
 }
 
 const initialTheme = readPersistedTheme();
@@ -31,6 +33,7 @@ export const useShellUiStore = create<ShellUiState>((set) => ({
 	theme: initialTheme,
 	inspectorOpen: true,
 	inspectorMode: "usage",
+	inspectorWidth: 304,
 
 	setTheme(id, persist = true) {
 		if (persist) writePersistedTheme(id);
@@ -44,5 +47,10 @@ export const useShellUiStore = create<ShellUiState>((set) => ({
 
 	setInspectorMode(mode) {
 		set({ inspectorMode: mode, inspectorOpen: true });
+	},
+
+	setInspectorWidth(width) {
+		const clamped = Math.max(240, Math.min(520, Math.round(width)));
+		set({ inspectorWidth: clamped });
 	},
 }));

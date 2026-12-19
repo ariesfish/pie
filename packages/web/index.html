@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="obsidian">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pie — Agentic Workbench</title>
+  <script>
+    // Apply query or persisted theme before first paint to prevent palette flash.
+    try {
+      const valid = ["obsidian", "emerald", "violet", "precisionLight", "warmPaper"];
+      const q = new URLSearchParams(location.search).get("theme");
+      const saved = localStorage.getItem("pie-web-theme");
+      const picked = valid.includes(q) ? q : valid.includes(saved) ? saved : "obsidian";
+      document.documentElement.dataset.theme = picked;
+    } catch {}
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

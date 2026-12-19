@@ -1,0 +1,157 @@
+/* =========================================================================
+   Pie DESIGN.md v2.0 — 5 WCAG AA Verified Themes (min >= 4.5:1 on all text)
+   Source: docs/design/variants/agentic-v2.html & DESIGN.md v2.0
+   ========================================================================= */
+
+:root,
+:root[data-theme="obsidian"] {
+  color-scheme: dark;
+  --s0: #0B0E14;
+  --s1: #10141D;
+  --s2: #171C28;
+  --s3: #202736;
+  --code: #0E121A;
+  --border: #1E2534;
+  --border-strong: #2E374B;
+  --fg: #EDF2F7;
+  --fg2: #A0ACC2;
+  --fg3: #8593AC;
+  --accent: #38BDF8;
+  --accent-ink: #38BDF8;
+  --on-accent: #06131F;
+  --accent-soft: rgba(56, 189, 248, 0.12);
+  --accent-ring: rgba(56, 189, 248, 0.28);
+  --accent-glow: rgba(56, 189, 248, 0.08);
+  --ok: #34D399;
+  --ok-soft: #102822;
+  --warn: #FBBF24;
+  --warn-soft: #292112;
+  --bad: #F87171;
+  --bad-soft: #2C1519;
+  --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.52);
+  --dock-bg: #111622;
+  --user-bg: #161E2E;
+  --grid-dot: rgba(148, 163, 184, 0.08);
+}
+
+:root[data-theme="emerald"] {
+  color-scheme: dark;
+  --s0: #0A0F0E;
+  --s1: #0F1614;
+  --s2: #16201D;
+  --s3: #1E2C28;
+  --code: #0D1312;
+  --border: #1C2925;
+  --border-strong: #2B3E38;
+  --fg: #ECF5F1;
+  --fg2: #9EB4AC;
+  --fg3: #829A91;
+  --accent: #34D399;
+  --accent-ink: #34D399;
+  --on-accent: #041A12;
+  --accent-soft: rgba(52, 211, 153, 0.12);
+  --accent-ring: rgba(52, 211, 153, 0.28);
+  --accent-glow: rgba(52, 211, 153, 0.07);
+  --ok: #34D399;
+  --ok-soft: #0F2920;
+  --warn: #FBBF24;
+  --warn-soft: #282212;
+  --bad: #F87171;
+  --bad-soft: #2B1518;
+  --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.52);
+  --dock-bg: #101917;
+  --user-bg: #14221E;
+  --grid-dot: rgba(130, 154, 145, 0.09);
+}
+
+:root[data-theme="violet"] {
+  color-scheme: dark;
+  --s0: #0B0A14;
+  --s1: #11101E;
+  --s2: #19172B;
+  --s3: #23203B;
+  --code: #0E0D1A;
+  --border: #231F38;
+  --border-strong: #342F52;
+  --fg: #F0EEFA;
+  --fg2: #ABA6C9;
+  --fg3: #908AB5;
+  --accent: #A78BFA;
+  --accent-ink: #A78BFA;
+  --on-accent: #120B29;
+  --accent-soft: rgba(167, 139, 250, 0.13);
+  --accent-ring: rgba(167, 139, 250, 0.30);
+  --accent-glow: rgba(167, 139, 250, 0.08);
+  --ok: #34D399;
+  --ok-soft: #102723;
+  --warn: #FBBF24;
+  --warn-soft: #292014;
+  --bad: #FB7185;
+  --bad-soft: #2D1520;
+  --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.48), 0 12px 34px rgba(0, 0, 0, 0.55);
+  --dock-bg: #131123;
+  --user-bg: #1A1731;
+  --grid-dot: rgba(167, 139, 250, 0.08);
+}
+
+:root[data-theme="precisionLight"] {
+  color-scheme: light;
+  --s0: #FFFFFF;
+  --s1: #F4F6FA;
+  --s2: #EAEFF6;
+  --s3: #DDE4EF;
+  --code: #F7F9FC;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --fg: #0F172A;
+  --fg2: #445268;
+  --fg3: #536175;
+  --accent: #2563EB;
+  /* Darkened ink for 12px accent labels on --s2 / --accent-soft (>= 5.6:1 WCAG AA). */
+  --accent-ink: #1D4ED8;
+  --on-accent: #FFFFFF;
+  --accent-soft: rgba(37, 99, 235, 0.09);
+  --accent-ring: rgba(37, 99, 235, 0.24);
+  --accent-glow: rgba(37, 99, 235, 0.05);
+  --ok: #147238;
+  --ok-soft: #E7F6EC;
+  --warn: #9A5B06;
+  --warn-soft: #FEF6E0;
+  --bad: #C81E1E;
+  --bad-soft: #FDECEC;
+  --shadow-float: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.08);
+  --dock-bg: #FFFFFF;
+  --user-bg: #F1F5FB;
+  --grid-dot: rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="warmPaper"] {
+  color-scheme: light;
+  --s0: #FAF7F2;
+  --s1: #F2EDE4;
+  --s2: #E9E2D6;
+  --s3: #DDD4C4;
+  --code: #F5F1E9;
+  --border: #E3DBCD;
+  --border-strong: #CFC4B2;
+  --fg: #1E1B18;
+  --fg2: #544D44;
+  --fg3: #60584D;
+  --accent: #B54A25;
+  /* Darkened terracotta ink for 12px accent labels on --s2 / --accent-soft (>= 5.7:1 WCAG AA). */
+  --accent-ink: #9A3412;
+  --on-accent: #FFFDF9;
+  --accent-soft: rgba(181, 74, 37, 0.10);
+  --accent-ring: rgba(181, 74, 37, 0.24);
+  --accent-glow: rgba(181, 74, 37, 0.05);
+  --ok: #1F6842;
+  --ok-soft: #E7F2EB;
+  --warn: #925A0D;
+  --warn-soft: #F6ECDC;
+  --bad: #B42318;
+  --bad-soft: #FAE8E6;
+  --shadow-float: 0 1px 2px rgba(30, 27, 24, 0.05), 0 10px 28px rgba(30, 27, 24, 0.08);
+  --dock-bg: #FFFDF9;
+  --user-bg: #EFE9DF;
+  --grid-dot: rgba(30, 27, 24, 0.06);
+}

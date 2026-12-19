@@ -16,6 +16,7 @@
     "packages/client",
     "packages/daemon",
     "packages/app",
+    "packages/web",
     "packages/desktop"
   ],
   "scripts": {
@@ -32,6 +33,9 @@
     "app": "npm run start -w @pie/app",
     "app:web": "npm run start -w @pie/app -- --web",
     "app:build:web": "npm run export:web -w @pie/app",
+    "web": "npm run dev -w @pie/web",
+    "web:build": "npm run build -w @pie/web",
+    "dev:web": "node scripts/dev-web.mjs",
     "use": "node scripts/use.mjs"
   },
   "devDependencies": {

@@ -36,6 +36,7 @@
     "web": "npm run dev -w @pie/web",
     "web:build": "npm run build -w @pie/web",
     "dev:web": "node scripts/dev-web.mjs",
+    "web:walkthrough": "node scripts/web-walkthrough.mjs",
     "use": "node scripts/use.mjs"
   },
   "devDependencies": {

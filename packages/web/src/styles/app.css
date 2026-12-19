@@ -1063,6 +1063,8 @@ select:focus-visible {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--s0);
+  color: var(--fg);
 }
 
 .launchpad-canvas {
@@ -1175,6 +1177,8 @@ select:focus-visible {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--s0);
+  color: var(--fg);
 }
 
 .stream-scroll {

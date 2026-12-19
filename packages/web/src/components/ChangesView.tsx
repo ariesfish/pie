@@ -71,13 +71,28 @@ export function ChangesView({ workspaceId, diffPath }: ChangesViewProps) {
 		setLoading(true);
 		setError(null);
 		try {
-			const res = await conn.request("git.diff", {
-				workspaceId,
-				path: diffPath,
-				staged: true,
-				includeUntracked: true,
-			});
-			setFiles(res.files);
+			// Fetch working-tree diff (incl. untracked) and staged diff in parallel so
+			// both unstaged edits and staged-only files always render cleanly.
+			const [unstagedRes, stagedRes] = await Promise.all([
+				conn.request("git.diff", {
+					workspaceId,
+					path: diffPath,
+					staged: false,
+					includeUntracked: true,
+				}),
+				conn.request("git.diff", {
+					workspaceId,
+					path: diffPath,
+					staged: true,
+					includeUntracked: false,
+				}),
+			]);
+			const byPath = new Map<string, GitDiffFile>();
+			for (const f of unstagedRes.files) byPath.set(f.path, f);
+			for (const f of stagedRes.files) {
+				if (!byPath.has(f.path)) byPath.set(f.path, f);
+			}
+			setFiles([...byPath.values()]);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 		} finally {

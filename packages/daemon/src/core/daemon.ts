@@ -3,13 +3,84 @@
  * and workspaces. The WS layer (server/) owns transport concerns.
  */
 
-import { existsSync, realpathSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
+import { SessionManager, type SessionInfo } from "@earendil-works/pi-coding-agent";
 import type { SessionListItem, WorkspaceInfo } from "@pie/protocol";
 import { HostSession, HostSessionError, type HostSessionOptions } from "./host-session.js";
 import type { WireEvent } from "../pi/events.js";
+
+/** Match Pi SDK's `getDefaultSessionDirPath` cwd slug encoding. */
+export function encodePiSessionDirSlug(cwd: string): string {
+	const resolvedCwd = resolvePath(cwd);
+	return `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+}
+
+/**
+ * List Pi session metadata from both standard per-cwd slug subdirectories
+ * (`<sessionsDir>/--<slug>--/*.jsonl`, used by `pi` TUI/CLI) and legacy flat
+ * files directly under `<sessionsDir>/*.jsonl`.
+ */
+async function discoverAllSessionInfos(sessionsDir: string): Promise<SessionInfo[]> {
+	if (!existsSync(sessionsDir)) return [];
+	const dirsToScan: string[] = [sessionsDir];
+	try {
+		for (const entry of readdirSync(sessionsDir, { withFileTypes: true })) {
+			if ((entry.isDirectory() || entry.isSymbolicLink()) && entry.name.startsWith("--")) {
+				dirsToScan.push(join(sessionsDir, entry.name));
+			}
+		}
+	} catch {
+		// Best-effort directory enumeration.
+	}
+
+	const results = await Promise.all(
+		dirsToScan.map((dir) => SessionManager.listAll(dir).catch(() => [] as SessionInfo[])),
+	);
+	const byId = new Map<string, SessionInfo>();
+	for (const batch of results) {
+		for (const info of batch) {
+			if (!byId.has(info.id)) byId.set(info.id, info);
+		}
+	}
+	return [...byId.values()];
+}
+
+async function discoverWorkspaceSessionInfos(
+	sessionsDir: string,
+	workspaceId: string,
+	recursive: boolean,
+): Promise<SessionInfo[]> {
+	if (!existsSync(sessionsDir)) return [];
+	const resolvedWs = resolvePath(workspaceId);
+	const prefixMatch = (cwd: string): boolean => {
+		const resolvedCwd = resolvePath(cwd);
+		return resolvedCwd === resolvedWs || (recursive && resolvedCwd.startsWith(`${resolvedWs}${sep}`));
+	};
+
+	if (recursive) {
+		return (await discoverAllSessionInfos(sessionsDir)).filter((info) => prefixMatch(info.cwd));
+	}
+
+	// Fast O(1) lookup for one workspace: check its Pi slug subdir + flat root files.
+	const slugDir = join(sessionsDir, encodePiSessionDirSlug(resolvedWs));
+	const buckets = await Promise.all([
+		existsSync(slugDir)
+			? SessionManager.list(resolvedWs, slugDir).catch(() => [] as SessionInfo[])
+			: Promise.resolve([] as SessionInfo[]),
+		SessionManager.list(resolvedWs, sessionsDir).catch(() => [] as SessionInfo[]),
+	]);
+	const byId = new Map<string, SessionInfo>();
+	for (const batch of buckets) {
+		for (const info of batch) {
+			if (prefixMatch(info.cwd) && !byId.has(info.id)) {
+				byId.set(info.id, info);
+			}
+		}
+	}
+	return [...byId.values()];
+}
 
 export interface EmitToConnections {
 	(event: WireEvent, subscribersFilter: (connectionId: string, subscribed: Set<string>) => boolean): void;
@@ -175,7 +246,7 @@ export class SessionRegistry {
 	 */
 	async renameOnDisk(sessionId: string, name: string): Promise<boolean> {
 		const sessionsDir = join(this.deps.agentDir ?? homedir(), "sessions");
-		const infos = await SessionManager.listAll(sessionsDir);
+		const infos = await discoverAllSessionInfos(sessionsDir);
 		const info = infos.find((i) => i.id === sessionId);
 		if (!info) return false;
 		SessionManager.open(info.path, dirname(info.path), info.cwd).appendSessionInfo(name);
@@ -205,7 +276,7 @@ export class SessionRegistry {
 		}
 
 		if (!filePath && existsSync(sessionsDir)) {
-			const infos = await SessionManager.listAll(sessionsDir);
+			const infos = await discoverAllSessionInfos(sessionsDir);
 			const info = infos.find((i) => i.id === sessionId);
 			if (info) {
 				filePath = info.path;
@@ -245,14 +316,15 @@ export class SessionRegistry {
 		// projects are the git sub-repos beneath it. pi buckets sessions by the
 		// project cwd (session dir slug), so listAll + prefix filter yields
 		// every session under the workspace tree, each carrying its own cwd.
-		const prefixMatch = (cwd: string): boolean =>
-			cwd === workspaceId || (recursive && cwd.startsWith(`${workspaceId}/`));
+		const resolvedWs = resolvePath(workspaceId);
+		const prefixMatch = (cwd: string): boolean => {
+			const resolvedCwd = resolvePath(cwd);
+			return resolvedCwd === resolvedWs || (recursive && resolvedCwd.startsWith(`${resolvedWs}${sep}`));
+		};
 		// Sessions live under the agent dir (host-session pins new sessions
 		// there); hermetic agent dirs must list their own tree, not ~/.pi/agent.
 		const sessionsDir = join(this.deps.agentDir ?? homedir(), "sessions");
-		const infos = recursive
-			? (await SessionManager.listAll(sessionsDir)).filter((info) => prefixMatch(info.cwd))
-			: (await SessionManager.list(workspaceId, sessionsDir)).filter((info) => prefixMatch(info.cwd));
+		const infos = await discoverWorkspaceSessionInfos(sessionsDir, workspaceId, recursive);
 		const items: SessionListItem[] = infos.map((info) => {
 			const host = this.sessions.get(info.id);
 			return {

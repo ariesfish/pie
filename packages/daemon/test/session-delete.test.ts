@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SessionRegistry } from "../src/core/daemon.js";
+import { encodePiSessionDirSlug, SessionRegistry } from "../src/core/daemon.js";
 
 describe("SessionRegistry.deleteSession", () => {
 	it("deletes both in-memory empty sessions and persisted JSONL session files inside agentDir", async () => {
@@ -47,7 +47,34 @@ describe("SessionRegistry.deleteSession", () => {
 			expect(resDisk.deleted).toBe(true);
 			expect(existsSync(diskFile)).toBe(false);
 
-			// 3. Unknown session returns deleted: false
+			// 3. Lists, renames, and deletes Pi CLI slug-subdirectory sessions (--<cwd>--/)
+			const slugId = "slugcli01";
+			const slugDir = join(agentDir, "sessions", encodePiSessionDirSlug(ws));
+			mkdirSync(slugDir, { recursive: true });
+			const slugFile = join(slugDir, `${now.replace(/[:.]/g, "-")}_${slugId}.jsonl`);
+			writeFileSync(
+				slugFile,
+				[
+					JSON.stringify({ type: "session", version: 3, id: slugId, timestamp: now, cwd: ws }),
+					JSON.stringify({
+						type: "message",
+						id: "m2",
+						parentId: null,
+						timestamp: now,
+						message: { role: "user", content: "cli history message", timestamp: Date.now() },
+					}),
+				].join("\n") + "\n",
+			);
+			const listed = await registry.listSessions(ws);
+			expect(listed.some((s) => s.sessionId === slugId)).toBe(true);
+			expect(await registry.renameOnDisk(slugId, "Renamed CLI session")).toBe(true);
+			const renamedList = await registry.listSessions(ws);
+			expect(renamedList.find((s) => s.sessionId === slugId)?.name).toBe("Renamed CLI session");
+			const resSlug = await registry.deleteSession(slugId);
+			expect(resSlug.deleted).toBe(true);
+			expect(existsSync(slugFile)).toBe(false);
+
+			// 4. Unknown session returns deleted: false
 			const resMissing = await registry.deleteSession("non-existent-id");
 			expect(resMissing.deleted).toBe(false);
 		} finally {

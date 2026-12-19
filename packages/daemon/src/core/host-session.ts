@@ -201,10 +201,12 @@ export class HostSession {
 	static async open(opts: HostSessionOptions): Promise<HostSession> {
 		let cwd = opts.cwd;
 		let sessionManager: SessionManager;
-		// Sessions persist under the agent dir (an isolated agentDir —
-		// dogfood copies, tests — must own its sessions, not ~/.pi/agent).
+		// Sessions persist under the agent dir in Pi's canonical per-cwd slug directory
+		// so sessions created in Pie and `pi` TUI/CLI are bidirectionally shared.
 		const agentDir = opts.agentDir ?? getDefaultAgentDir();
-		const agentSessionsDir = opts.sessionDir ?? join(agentDir, "sessions");
+		const targetCwd = cwd ?? process.cwd();
+		const safeSlug = `--${targetCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+		const agentSessionsDir = opts.sessionDir ?? join(agentDir, "sessions", safeSlug);
 		if (opts.mode === "open" && opts.sessionPath) {
 			sessionManager = SessionManager.open(
 				opts.sessionPath,

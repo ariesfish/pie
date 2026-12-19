@@ -290,10 +290,11 @@ try {
 		await page.getByTestId("launchpad-view").waitFor({ timeout: 10_000 });
 		await new Promise((r) => setTimeout(r, 400));
 
-		// Check URL token stripped + git branch tag present
+		// Check URL token stripped + streamlined TopBar with layout switcher on left
 		assert(!page.url().includes(TOKEN), "query token leaked in URL bar");
-		assert(await page.locator(".branch-tag").isVisible(), "git branch badge missing");
-		pass("Auto-connect stripped ?token= and rendered git branch badge");
+		assert(await page.getByTestId("layout-switcher").isVisible(), "layout switcher missing in TopBar");
+		assert((await page.getByTestId("theme-switcher").count()) === 0, "theme switcher should live in Settings");
+		pass("Auto-connect stripped ?token= and rendered streamlined TopBar with left layout switcher");
 
 		// 1. Capture Launchpad + verify all 5 themes & reload persistence
 		await page.screenshot({ path: join(SHOTS, "01-launchpad-obsidian.png") });
@@ -433,6 +434,10 @@ try {
 
 		await page.keyboard.press("Control+,");
 		await page.getByTestId("settings-modal").waitFor({ timeout: 5_000 });
+		await page.getByTestId("settings-tab-theme").click();
+		await page.getByTestId("settings-theme-emerald").click();
+		assert((await page.evaluate(() => document.documentElement.dataset.theme)) === "emerald", "Settings theme tab failed");
+		await page.getByTestId("settings-theme-obsidian").click();
 		await page.getByTestId("settings-tab-models").click();
 		await page.getByTestId("add-provider-btn").click();
 		await page.getByTestId("provider-id-input").fill("walk-provider");
@@ -445,7 +450,8 @@ try {
 			() => document.querySelector('[data-testid="settings-default-model"]')?.textContent?.includes("walk-provider/walk-model"),
 			{ timeout: 8_000 },
 		);
-		// Verify Raw models.json textarea auto-synced after provider CRUD!
+		// Expand collapsed Advanced raw models.json and verify it auto-synced after provider CRUD!
+		await page.getByTestId("raw-models-toggle").click();
 		const rawModelsVal = await page.getByTestId("config-textarea-models").inputValue();
 		assert(rawModelsVal.includes("walk-provider"), "Raw models.json did not auto-reload after CRUD");
 		await page.screenshot({ path: join(SHOTS, "10-settings-models.png") });

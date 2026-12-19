@@ -281,7 +281,116 @@ export function GitInspectorPanel({
 	);
 }
 
-/* ---------- 3. Tree (Session Branch Tree: Navigate & Fork) ---------- */
+/* ---------- 3. Tree (Collapsible Hierarchical Session Tree: Navigate & Fork) ---------- */
+interface SessionTreeNode {
+	meta: TreeNodeMeta;
+	/** Linear follow-up entries belonging to this turn (assistant, tool, usage, etc.). */
+	steps: SessionTreeNode[];
+	/** True branching children when a node has > 1 outgoing branch. */
+	branches: SessionTreeNode[];
+	/** Whether this subtree contains the current active leaf. */
+	containsLeaf: boolean;
+}
+
+function buildCollapsibleSessionTree(
+	entries: TreeNodeMeta[],
+	leafId: string | null,
+): { roots: SessionTreeNode[]; turnCount: number; nodeIds: string[] } {
+	if (entries.length === 0) return { roots: [], turnCount: 0, nodeIds: [] };
+	const byId = new Map<string, TreeNodeMeta>(entries.map((n) => [n.id, n]));
+	const childrenMap = new Map<string | null, TreeNodeMeta[]>();
+	for (const node of entries) {
+		const parentKey = node.parentId && byId.has(node.parentId) ? node.parentId : null;
+		const list = childrenMap.get(parentKey) ?? [];
+		list.push(node);
+		childrenMap.set(parentKey, list);
+	}
+
+	const pathToLeaf = new Set<string>();
+	let cur = leafId;
+	while (cur && byId.has(cur)) {
+		pathToLeaf.add(cur);
+		cur = byId.get(cur)!.parentId;
+	}
+
+	const allIds: string[] = [];
+	let turnCount = 0;
+
+	/**
+	 * Walks a chain starting at `start`, grouping consecutive non-user entries
+	 * under the leading turn node until either the next `user` turn starts or a
+	 * real branch point (`children.length > 1`) splits the path.
+	 */
+	const buildChain = (start: TreeNodeMeta): SessionTreeNode[] => {
+		const sequence: SessionTreeNode[] = [];
+		let head: TreeNodeMeta | null = start;
+
+		while (head) {
+			const group: SessionTreeNode = {
+				meta: head,
+				steps: [],
+				branches: [],
+				containsLeaf: pathToLeaf.has(head.id),
+			};
+			allIds.push(head.id);
+			if (head.role === "user") turnCount += 1;
+			sequence.push(group);
+
+			let cursor: TreeNodeMeta = head;
+			let nextHead: TreeNodeMeta | null = null;
+
+			while (true) {
+				const kids = childrenMap.get(cursor.id) ?? [];
+				if (kids.length === 0) break;
+				if (kids.length > 1) {
+					// Real branch point: attach branches to the current cursor node.
+					const target =
+						cursor.id === group.meta.id
+							? group
+							: group.steps[group.steps.length - 1] ?? group;
+					for (const branchStart of kids) {
+						const branchSeq = buildChain(branchStart);
+						for (const bn of branchSeq) {
+							target.branches.push(bn);
+							if (bn.containsLeaf) {
+								target.containsLeaf = true;
+								group.containsLeaf = true;
+							}
+						}
+					}
+					break;
+				}
+				const onlyChild = kids[0]!;
+				if (onlyChild.role === "user") {
+					nextHead = onlyChild;
+					break;
+				}
+				const stepNode: SessionTreeNode = {
+					meta: onlyChild,
+					steps: [],
+					branches: [],
+					containsLeaf: pathToLeaf.has(onlyChild.id),
+				};
+				allIds.push(onlyChild.id);
+				group.steps.push(stepNode);
+				if (stepNode.containsLeaf) group.containsLeaf = true;
+				cursor = onlyChild;
+			}
+
+			head = nextHead;
+		}
+
+		return sequence;
+	};
+
+	const rootEntries = childrenMap.get(null) ?? [];
+	const roots: SessionTreeNode[] = [];
+	for (const r of rootEntries) {
+		roots.push(...buildChain(r));
+	}
+	return { roots, turnCount: Math.max(turnCount, roots.length), nodeIds: allIds };
+}
+
 export function TreeInspectorPanel({
 	onOpenForkedSession,
 }: {
@@ -298,33 +407,47 @@ export function TreeInspectorPanel({
 
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
-	const { orderedNodes, activePathIds } = useMemo(() => {
-		const byId = new Map<string, TreeNodeMeta>(tree.map((n) => [n.id, n]));
-		const pathSet = new Set<string>();
-		let cur = leafId;
-		while (cur && byId.has(cur)) {
-			pathSet.add(cur);
-			cur = byId.get(cur)!.parentId;
+	const { roots, turnCount, nodeIds } = useMemo(
+		() => buildCollapsibleSessionTree(tree, leafId),
+		[tree, leafId],
+	);
+
+	// Initialize smart default expansion when session or tree changes:
+	// small sessions (<= 12 nodes) expand fully; long sessions expand the active
+	// tail and real branch points so the user gets an instant overview.
+	useEffect(() => {
+		if (tree.length === 0) {
+			setExpandedIds({});
+			return;
 		}
-		const childrenMap = new Map<string | null, TreeNodeMeta[]>();
-		for (const node of tree) {
-			const parentKey = node.parentId && byId.has(node.parentId) ? node.parentId : null;
-			const list = childrenMap.get(parentKey) ?? [];
-			list.push(node);
-			childrenMap.set(parentKey, list);
+		if (tree.length <= 12) {
+			const all: Record<string, boolean> = {};
+			for (const id of nodeIds) all[id] = true;
+			setExpandedIds(all);
+			return;
 		}
-		const flat: Array<{ node: TreeNodeMeta; depth: number }> = [];
-		const walk = (parentId: string | null, depth: number) => {
-			const children = childrenMap.get(parentId) ?? [];
-			for (const child of children) {
-				flat.push({ node: child, depth });
-				walk(child.id, depth + 1);
-			}
+		const initial: Record<string, boolean> = {};
+		const markDefaults = (nodes: SessionTreeNode[]) => {
+			const activeIndices: number[] = [];
+			nodes.forEach((n, idx) => {
+				if (n.containsLeaf) activeIndices.push(idx);
+			});
+			const recentActive = new Set(activeIndices.slice(-2));
+			nodes.forEach((n, idx) => {
+				if (n.branches.length > 0 || recentActive.has(idx)) {
+					initial[n.meta.id] = true;
+				}
+				for (const s of n.steps) {
+					if (s.branches.length > 0) initial[s.meta.id] = true;
+				}
+				if (n.branches.length > 0) markDefaults(n.branches);
+			});
 		};
-		walk(null, 0);
-		return { orderedNodes: flat, activePathIds: pathSet };
-	}, [tree, leafId]);
+		markDefaults(roots);
+		setExpandedIds(initial);
+	}, [sessionId, tree.length, leafId, roots, nodeIds]);
 
 	if (!sessionId || !workspaceId) {
 		return <div className="side-empty">{t("inspector.tree.noSession")}</div>;
@@ -360,61 +483,132 @@ export function TreeInspectorPanel({
 		}
 	};
 
+	const toggleNode = (id: string) => {
+		setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+	};
+
+	const expandAll = () => {
+		const next: Record<string, boolean> = {};
+		for (const id of nodeIds) next[id] = true;
+		setExpandedIds(next);
+	};
+
+	const collapseAll = () => setExpandedIds({});
+
+	const renderTreeNode = (item: SessionTreeNode, depth: number) => {
+		const { meta, steps, branches } = item;
+		const isLeaf = meta.id === leafId;
+		const hasChildren = steps.length > 0 || branches.length > 0;
+		const isOpen = Boolean(expandedIds[meta.id]);
+		const roleTag = meta.role ?? meta.type;
+		const label = meta.label || meta.preview || `${meta.type} · ${meta.id.slice(0, 6)}`;
+
+		return (
+			<div key={meta.id} className="stree-branch">
+				<div
+					className={`stree-row${item.containsLeaf ? " on-path" : ""}${isLeaf ? " active" : ""}`}
+					data-testid={`tree-node-${meta.id}`}
+				>
+					<button
+						type="button"
+						className={`stree-toggle${hasChildren ? "" : " leaf"}`}
+						aria-expanded={hasChildren ? isOpen : undefined}
+						aria-label={label}
+						disabled={!hasChildren}
+						onClick={() => hasChildren && toggleNode(meta.id)}
+					>
+						{hasChildren ? (
+							isOpen ? (
+								<ChevronDown size={12} />
+							) : (
+								<ChevronRight size={12} />
+							)
+						) : (
+							<span className="stree-dot" aria-hidden="true" />
+						)}
+					</button>
+
+					<span className={`stree-role mono role-${roleTag}`}>{roleTag}</span>
+					<span
+						className="stree-label"
+						title={label}
+						onClick={() => hasChildren && toggleNode(meta.id)}
+					>
+						{label}
+					</span>
+
+					{branches.length > 1 ? (
+						<span className="chip warn mono">
+							{t("inspector.tree.branchesCount", { count: branches.length })}
+						</span>
+					) : steps.length > 0 && !isOpen ? (
+						<span className="stree-count mono">+{steps.length}</span>
+					) : null}
+
+					{isLeaf ? (
+						<span className="chip run mono">{t("inspector.tree.activeLeaf")}</span>
+					) : null}
+
+					<div className="stree-actions">
+						<button
+							type="button"
+							className="icon-btn stree-act-btn"
+							title={t("inspector.tree.navigate")}
+							aria-label={`${t("inspector.tree.navigate")} ${meta.id}`}
+							disabled={busyId !== null || isStreaming || isLeaf}
+							data-testid={`tree-navigate-${meta.id}`}
+							onClick={() => void handleNavigate(meta.id)}
+						>
+							<RotateCcw size={11} />
+						</button>
+						<button
+							type="button"
+							className="icon-btn stree-act-btn"
+							title={t("inspector.tree.fork")}
+							aria-label={`${t("inspector.tree.fork")} ${meta.id}`}
+							disabled={busyId !== null}
+							data-testid={`tree-fork-${meta.id}`}
+							onClick={() => void handleFork(meta.id)}
+						>
+							<GitFork size={11} />
+						</button>
+					</div>
+				</div>
+
+				{hasChildren && isOpen ? (
+					<div className="stree-children" style={{ marginLeft: depth < 5 ? 11 : 6 }}>
+						{steps.map((step) => renderTreeNode(step, depth + 1))}
+						{branches.map((br) => renderTreeNode(br, depth + 1))}
+					</div>
+				) : null}
+			</div>
+		);
+	};
+
 	return (
 		<div className="tree-list" data-testid="inspector-panel-history">
+			<div className="insp-toolbar" style={{ flexWrap: "nowrap" }}>
+				<span className="metric-label mono" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+					{t("inspector.tree.summary", { nodes: tree.length, turns: turnCount })}
+				</span>
+				<div className="banner-actions" style={{ flexWrap: "nowrap", flexShrink: 0 }}>
+					<button type="button" className="mini-btn" onClick={expandAll}>
+						{t("inspector.tree.expandAll")}
+					</button>
+					<button type="button" className="mini-btn" onClick={collapseAll}>
+						{t("inspector.tree.collapseAll")}
+					</button>
+				</div>
+			</div>
 			{error ? (
 				<div className="error-inline" role="alert">
 					{error}
 				</div>
 			) : null}
-			{orderedNodes.length === 0 ? (
+			{roots.length === 0 ? (
 				<div className="side-empty">{t("inspector.tree.empty")}</div>
 			) : (
-				orderedNodes.map(({ node, depth }) => {
-					const isLeaf = node.id === leafId;
-					const onPath = activePathIds.has(node.id);
-					const label = node.label || node.preview || `${node.type} · ${node.id.slice(0, 6)}`;
-					return (
-						<div
-							key={node.id}
-							className={`tree-node${onPath ? " on-path" : ""}${isLeaf ? " active" : ""}`}
-							style={{ marginLeft: Math.min(depth, 5) * 10 }}
-							data-testid={`tree-node-${node.id}`}
-						>
-							<div className="tree-node-top">
-								<span className="chip neutral mono">{node.role ?? node.type}</span>
-								<span className="tree-node-preview" title={label}>
-									{label}
-								</span>
-								{isLeaf ? (
-									<span className="chip run mono">{t("inspector.tree.activeLeaf")}</span>
-								) : null}
-							</div>
-							<div className="tree-node-actions">
-								<button
-									type="button"
-									className="mini-btn"
-									disabled={busyId !== null || isStreaming || isLeaf}
-									data-testid={`tree-navigate-${node.id}`}
-									onClick={() => void handleNavigate(node.id)}
-								>
-									<RotateCcw size={11} />
-									<span>{t("inspector.tree.navigate")}</span>
-								</button>
-								<button
-									type="button"
-									className="mini-btn"
-									disabled={busyId !== null}
-									data-testid={`tree-fork-${node.id}`}
-									onClick={() => void handleFork(node.id)}
-								>
-									<GitFork size={11} />
-									<span>{t("inspector.tree.fork")}</span>
-								</button>
-							</div>
-						</div>
-					);
-				})
+				<div className="stree-root">{roots.map((r) => renderTreeNode(r, 0))}</div>
 			)}
 		</div>
 	);
@@ -434,6 +628,7 @@ export function PackagesInspectorPanel() {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [skillFilter, setSkillFilter] = useState("");
+	const [expandedSkillGroups, setExpandedSkillGroups] = useState<Record<string, boolean>>({});
 	const [readingSkill, setReadingSkill] = useState<{ name: string; content: string } | null>(null);
 
 	const loadPackages = useCallback(async () => {
@@ -545,6 +740,40 @@ export function PackagesInspectorPanel() {
 					(s.description ?? "").toLowerCase().includes(needle),
 			)
 		: skills;
+
+	const skillGroups = useMemo(() => {
+		const classify = (origin: string): { key: string; label: string; rank: number } => {
+			if (origin.startsWith("top-level:project")) {
+				return { key: "project", label: t("inspector.pkg.groupProject"), rank: 0 };
+			}
+			if (origin.startsWith("top-level:user")) {
+				return { key: "user", label: t("inspector.pkg.groupUser"), rank: 1 };
+			}
+			if (origin.startsWith("package:")) {
+				const raw = origin.replace(/^package:[^:]+:/, "");
+				const shortName = raw.split("/").pop() || raw;
+				return {
+					key: `pkg:${raw}`,
+					label: t("inspector.pkg.groupPackage", { name: shortName }),
+					rank: 2,
+				};
+			}
+			if (origin.includes("extension")) {
+				return { key: "extension", label: t("inspector.pkg.groupExtension"), rank: 3 };
+			}
+			return { key: `other:${origin}`, label: t("inspector.pkg.groupOther"), rank: 4 };
+		};
+		const map = new Map<string, { key: string; label: string; rank: number; items: SkillInfo[] }>();
+		for (const sk of filteredSkills) {
+			const g = classify(sk.origin ?? "");
+			const existing = map.get(g.key);
+			if (existing) existing.items.push(sk);
+			else map.set(g.key, { ...g, items: [sk] });
+		}
+		return [...map.values()].sort(
+			(a, b) => a.rank - b.rank || a.label.localeCompare(b.label),
+		);
+	}, [filteredSkills, t]);
 
 	if (readingSkill) {
 		return (
@@ -666,21 +895,51 @@ export function PackagesInspectorPanel() {
 						fontSize: 12.5,
 					}}
 				/>
-				{filteredSkills.length === 0 ? (
+				{skillGroups.length === 0 ? (
 					<div className="side-empty">{t("inspector.pkg.noSkills")}</div>
 				) : (
-					filteredSkills.map((skill) => (
-						<button
-							key={skill.filePath}
-							type="button"
-							className="fs-row"
-							onClick={() => void handleReadSkill(skill)}
-							title={skill.description ?? skill.filePath}
-						>
-							<span className="fs-name mono">{skill.name}</span>
-							<span className="chip neutral mono">{skill.origin}</span>
-						</button>
-					))
+					<div className="collapse-group-list">
+						{skillGroups.map((group) => {
+							const isOpen = needle.length > 0 || Boolean(expandedSkillGroups[group.key]);
+							return (
+								<div key={group.key} className="collapse-group">
+									<button
+										type="button"
+										className="collapse-group-head"
+										aria-expanded={isOpen}
+										data-testid={`skill-group-${group.key}`}
+										onClick={() =>
+											setExpandedSkillGroups((prev) => ({
+												...prev,
+												[group.key]: !prev[group.key],
+											}))
+										}
+									>
+										<span className="collapse-group-left">
+											{isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+											<span>{group.label}</span>
+										</span>
+										<span className="ws-count mono">{group.items.length}</span>
+									</button>
+									{isOpen ? (
+										<div className="collapse-group-body">
+											{group.items.map((skill) => (
+												<button
+													key={skill.filePath}
+													type="button"
+													className="fs-row"
+													onClick={() => void handleReadSkill(skill)}
+													title={skill.description ?? skill.filePath}
+												>
+													<span className="fs-name mono">{skill.name}</span>
+												</button>
+											))}
+										</div>
+									) : null}
+								</div>
+							);
+						})}
+					</div>
 				)}
 			</div>
 		</div>
@@ -799,6 +1058,9 @@ export function ActivityInspectorPanel() {
 
 	return (
 		<div className="insp-list" data-testid="inspector-panel-activity" style={{ gap: 8 }}>
+			<p className="connect-tip" style={{ margin: 0 }}>
+				{t("inspector.activity.hint")}
+			</p>
 			<div className="insp-toolbar">
 				<span className="metric-label mono">{activityLog.length}</span>
 				<button
@@ -896,8 +1158,7 @@ export function Inspector({
 				data-testid="web-inspector"
 			>
 				<div className="insp-head">
-					<span>{t("inspector.title")}</span>
-					<span className="mono insp-subtitle">{t("inspector.subtitle")}</span>
+					<span>{t(`inspector.titles.${inspectorMode}`)}</span>
 				</div>
 				<div className="insp-seg mono" role="tablist" aria-label={t("inspector.tablistLabel")}>
 					{INSPECTOR_MODES.map((mode) => (

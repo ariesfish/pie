@@ -8,10 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n/index";
 import { TopBar } from "./TopBar";
 import { useDaemonStore } from "../stores/daemon-store";
+import { useLayoutStore } from "../stores/layout-store";
 import { useShellUiStore } from "../stores/shell-ui-store";
-import { THEME_STORAGE_KEY } from "../styles/themes";
 
-describe("TopBar theme switching and shell controls", () => {
+describe("TopBar layout switcher and shell controls", () => {
 	beforeEach(() => {
 		vi.stubGlobal("React", React);
 		localStorage.clear();
@@ -26,36 +26,39 @@ describe("TopBar theme switching and shell controls", () => {
 			activeWorkspaceName: "pie",
 			activeBranch: "main",
 		});
-		document.documentElement.dataset.theme = "obsidian";
+		useLayoutStore.setState({
+			layouts: [
+				{ id: "coding", name: "Coding", tier: "shipped", readonly: true },
+				{ id: "assistant", name: "Personal Assistant", tier: "shipped", readonly: true },
+			],
+			activeLayoutId: "coding",
+		});
 	});
 
 	afterEach(() => {
 		cleanup();
 	});
 
-	it("renders workspace + git branch breadcrumb and switches themes with keyboard escape support", () => {
-		render(<TopBar />);
+	it("places layout switcher on the left without redundant theme dropdown and handles Escape", () => {
+		const onSelectLayout = vi.fn();
+		render(<TopBar onSelectLayout={onSelectLayout} />);
 
-		expect(screen.getByText("pie")).toBeTruthy();
-		expect(screen.getByText("main")).toBeTruthy();
-		expect(screen.getByText("Obsidian Signal")).toBeTruthy();
+		expect(screen.getByTestId("brand-mark")).toBeTruthy();
+		expect(screen.queryByTestId("theme-switcher")).toBeNull();
 
-		const trigger = screen.getByTestId("theme-switcher");
+		const trigger = screen.getByTestId("layout-switcher");
 		fireEvent.click(trigger);
-		expect(screen.getByTestId("theme-menu")).toBeTruthy();
+		expect(screen.getByTestId("layout-menu")).toBeTruthy();
 
 		// Escape closes menu and restores focus to trigger.
 		fireEvent.keyDown(window, { key: "Escape" });
-		expect(screen.queryByTestId("theme-menu")).toBeNull();
+		expect(screen.queryByTestId("layout-menu")).toBeNull();
 		expect(document.activeElement).toBe(trigger);
 
-		// Re-open and pick Warm Paper.
+		// Re-open and select Personal Assistant.
 		fireEvent.click(trigger);
-		fireEvent.click(screen.getByTestId("theme-option-warmPaper"));
-
-		expect(document.documentElement.dataset.theme).toBe("warmPaper");
-		expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("warmPaper");
-		expect(screen.getByText("Warm Paper")).toBeTruthy();
-		expect(screen.queryByTestId("theme-menu")).toBeNull();
+		fireEvent.click(screen.getByTestId("layout-option-assistant"));
+		expect(onSelectLayout).toHaveBeenCalledWith("assistant");
+		expect(screen.queryByTestId("layout-menu")).toBeNull();
 	});
 });

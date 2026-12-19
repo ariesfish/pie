@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useReducer,
+	useRef,
+	useState,
+	type FormEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import {
 	MODEL_PROVIDER_ID_PATTERN,
 	type CommandResult,
@@ -16,6 +24,7 @@ import {
 	reduceConfigDocState,
 } from "../lib/settings-cas";
 import { useDaemonStore } from "../stores/daemon-store";
+import { useSessionStore } from "../stores/session-store";
 import { useShellUiStore } from "../stores/shell-ui-store";
 import { THEME_LIST } from "../styles/themes";
 import { PackagesInspectorPanel } from "./Inspector";
@@ -25,9 +34,24 @@ export interface SettingsModalProps {
 	onClose: () => void;
 }
 
-type SettingsTab = "general" | "models" | "extensions";
+type SettingsTab = "general" | "theme" | "models" | "extensions";
 type ConfigOverview = CommandResult<"config.overview">;
 type ResourcesOverview = CommandResult<"resources.overview">;
+
+interface UnifiedProviderModel {
+	id: string;
+	name: string;
+	contextWindow?: number;
+}
+
+interface UnifiedProviderGroup {
+	id: string;
+	name?: string;
+	baseUrl?: string;
+	source: "custom" | "auth";
+	customDetail?: ConfigOverview["models"]["details"][number];
+	models: UnifiedProviderModel[];
+}
 
 function parseModelsText(raw: string): ModelProviderModelDraft[] {
 	const out: ModelProviderModelDraft[] = [];
@@ -61,21 +85,33 @@ function formatModelsText(models: ModelProviderModelDraft[]): string {
 		.join("\n");
 }
 
+function fmtContext(n?: number): string | null {
+	if (!n || !Number.isFinite(n)) return null;
+	return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
+}
+
 function ConfigJsonEditor({
 	file,
 	title,
 	primary = true,
 	reloadSignal = 0,
+	collapsible = false,
+	defaultExpanded = true,
+	toggleTestId,
 	onApplied,
 }: {
 	file: ConfigFile;
 	title: string;
 	primary?: boolean;
 	reloadSignal?: number;
+	collapsible?: boolean;
+	defaultExpanded?: boolean;
+	toggleTestId?: string;
 	onApplied?: () => void;
 }) {
 	const { t } = useTranslation();
 	const conn = useDaemonStore((s) => s.conn);
+	const [expanded, setExpanded] = useState(collapsible ? defaultExpanded : true);
 	const [state, dispatch] = useReducer(
 		reduceConfigDocState,
 		undefined,
@@ -150,62 +186,81 @@ function ConfigJsonEditor({
 	return (
 		<div className="settings-section" data-testid={`config-editor-${file}`}>
 			<div className="provider-head">
-				<h3 className="mono">{title}</h3>
-				<div className="banner-actions">
+				{collapsible ? (
 					<button
 						type="button"
-						className="mini-btn"
-						aria-label={t("settings.general.reload")}
-						onClick={() => void load()}
+						className="collapse-section-btn"
+						aria-expanded={expanded}
+						data-testid={toggleTestId ?? `config-toggle-${file}`}
+						onClick={() => setExpanded((v) => !v)}
 					>
-						<RefreshCw size={12} />
+						{expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+						<span>{title}</span>
 					</button>
-					<button
-						type="button"
-						className={saveBtnClass}
-						data-testid={`config-save-${file}`}
-						disabled={state.saving || !state.dirty || state.conflict || state.revision === null}
-						onClick={() => void save(false)}
-					>
-						{t("settings.general.saveAndApply")}
-					</button>
-				</div>
-			</div>
-
-			{state.conflict ? (
-				<div className="banner-strip warn" role="alert" data-testid={`config-conflict-${file}`}>
-					<span>{t("settings.general.conflictBanner")}</span>
+				) : (
+					<h3 className="mono">{title}</h3>
+				)}
+				{expanded ? (
 					<div className="banner-actions">
-						<button type="button" className="btn btn-sec" onClick={() => void load()}>
-							{t("settings.general.reload")}
+						<button
+							type="button"
+							className="mini-btn"
+							aria-label={t("settings.general.reload")}
+							onClick={() => void load()}
+						>
+							<RefreshCw size={12} />
 						</button>
-						<button type="button" className="btn btn-accent" onClick={() => void save(true)}>
-							{t("settings.general.forceOverwrite")}
+						<button
+							type="button"
+							className={saveBtnClass}
+							data-testid={`config-save-${file}`}
+							disabled={state.saving || !state.dirty || state.conflict || state.revision === null}
+							onClick={() => void save(false)}
+						>
+							{t("settings.general.saveAndApply")}
 						</button>
 					</div>
-				</div>
-			) : null}
+				) : null}
+			</div>
 
-			{state.error ? (
-				<div className="error-inline" role="alert">
-					{state.error}
-				</div>
-			) : null}
+			{expanded ? (
+				<>
+					{state.conflict ? (
+						<div className="banner-strip warn" role="alert" data-testid={`config-conflict-${file}`}>
+							<span>{t("settings.general.conflictBanner")}</span>
+							<div className="banner-actions">
+								<button type="button" className="btn btn-sec" onClick={() => void load()}>
+									{t("settings.general.reload")}
+								</button>
+								<button type="button" className="btn btn-accent" onClick={() => void save(true)}>
+									{t("settings.general.forceOverwrite")}
+								</button>
+							</div>
+						</div>
+					) : null}
 
-			{state.savedNotice ? (
-				<div className="ok-inline" role="status">
-					{state.savedNotice}
-				</div>
-			) : null}
+					{state.error ? (
+						<div className="error-inline" role="alert">
+							{state.error}
+						</div>
+					) : null}
 
-			<textarea
-				className="json-editor mono"
-				aria-label={title}
-				data-testid={`config-textarea-${file}`}
-				value={state.draft}
-				disabled={state.loading}
-				onChange={(e) => dispatch({ type: "edited", content: e.target.value })}
-			/>
+					{state.savedNotice ? (
+						<div className="ok-inline" role="status">
+							{state.savedNotice}
+						</div>
+					) : null}
+
+					<textarea
+						className="json-editor mono"
+						aria-label={title}
+						data-testid={`config-textarea-${file}`}
+						value={state.draft}
+						disabled={state.loading}
+						onChange={(e) => dispatch({ type: "edited", content: e.target.value })}
+					/>
+				</>
+			) : null}
 		</div>
 	);
 }
@@ -226,6 +281,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 	const connect = useDaemonStore((s) => s.connect);
 	const disconnect = useDaemonStore((s) => s.disconnect);
 
+	const activeSessionId = useSessionStore((s) => s.activeSessionId);
 	const themeId = useShellUiStore((s) => s.theme);
 	const setTheme = useShellUiStore((s) => s.setTheme);
 
@@ -237,6 +293,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 	const [providerBusy, setProviderBusy] = useState(false);
 	const [modelsReloadSignal, setModelsReloadSignal] = useState(0);
 	const [settingsReloadSignal, setSettingsReloadSignal] = useState(0);
+	const [expandedRuntimeGroups, setExpandedRuntimeGroups] = useState<Record<string, boolean>>({});
 
 	// Provider CRUD form state
 	const [editingProvider, setEditingProvider] = useState<boolean>(false);
@@ -262,16 +319,20 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 	}, [conn]);
 
 	const loadResources = useCallback(async () => {
-		if (!conn) return;
+		if (!conn || !activeSessionId) {
+			setResources(null);
+			return;
+		}
 		try {
 			const res = await conn.request("resources.overview", {
+				sessionId: activeSessionId,
 				workspaceId: activeWorkspaceId ?? undefined,
-			});
+			} as unknown as { workspaceId?: string });
 			setResources(res);
 		} catch {
 			setResources(null);
 		}
-	}, [conn, activeWorkspaceId]);
+	}, [conn, activeSessionId, activeWorkspaceId]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -291,6 +352,55 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 			prevFocusRef.current?.focus?.();
 		};
 	}, [open, loadOverview, loadResources, onClose]);
+
+	const wsCatalog = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] : undefined;
+	const catalog = wsCatalog && wsCatalog.length > 0 ? wsCatalog : globalModels;
+
+	// Merge auth-authenticated providers (from catalog) and models.json custom providers
+	// into one unified per-provider list so users do not hunt across two sections.
+	const unifiedProviders = useMemo<UnifiedProviderGroup[]>(() => {
+		const map = new Map<string, UnifiedProviderGroup>();
+		const customDetails = overview?.models.details ?? [];
+		for (const p of customDetails) {
+			map.set(p.id, {
+				id: p.id,
+				name: p.name,
+				baseUrl: p.baseUrl,
+				source: "custom",
+				customDetail: p,
+				models: p.models.map((m) => ({
+					id: m.id,
+					name: m.name ?? m.id,
+					contextWindow: m.contextWindow,
+				})),
+			});
+		}
+		for (const m of catalog) {
+			const existing = map.get(m.provider);
+			if (existing) {
+				if (!existing.models.some((x) => x.id === m.id)) {
+					existing.models.push({
+						id: m.id,
+						name: m.name || m.id,
+						contextWindow: m.contextWindow,
+					});
+				}
+			} else {
+				map.set(m.provider, {
+					id: m.provider,
+					source: "auth",
+					models: [
+						{
+							id: m.id,
+							name: m.name || m.id,
+							contextWindow: m.contextWindow,
+						},
+					],
+				});
+			}
+		}
+		return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
+	}, [overview, catalog]);
 
 	if (!open) return null;
 
@@ -412,9 +522,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 		}
 	};
 
-	const wsCatalog = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] : undefined;
-	const catalog = wsCatalog && wsCatalog.length > 0 ? wsCatalog : globalModels;
 	const currentLocale: WebLocale = i18n.language === "zh-CN" ? "zh-CN" : "en";
+	const defaultProvider = overview?.settings.defaultProvider;
+	const defaultModelId = overview?.settings.defaultModel;
+	const defaultModelObj =
+		defaultProvider && defaultModelId
+			? unifiedProviders
+					.find((p) => p.id === defaultProvider)
+					?.models.find((m) => m.id === defaultModelId)
+			: undefined;
 
 	return (
 		<div
@@ -447,7 +563,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
 				<div className="settings-body">
 					<nav className="settings-nav" role="tablist" aria-label={t("settings.title")}>
-						{(["general", "models", "extensions"] as const).map((item) => (
+						{(["general", "theme", "models", "extensions"] as const).map((item) => (
 							<button
 								key={item}
 								type="button"
@@ -515,28 +631,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 								</section>
 
 								<section className="settings-section">
-									<h3>{t("settings.general.themeTitle")}</h3>
-									<div className="theme-grid">
-										{THEME_LIST.map((item) => (
-											<button
-												key={item.id}
-												type="button"
-												className={`theme-tile${item.id === themeId ? " active" : ""}`}
-												aria-pressed={item.id === themeId}
-												data-testid={`settings-theme-${item.id}`}
-												onClick={() => setTheme(item.id)}
-											>
-												<span className="menu-item-left">
-													<span className="swatch" style={{ background: item.swatch }} />
-													<span>{item.label}</span>
-												</span>
-												{item.id === themeId ? <Check size={13} /> : null}
-											</button>
-										))}
-									</div>
-								</section>
-
-								<section className="settings-section">
 									<h3>{t("settings.general.languageTitle")}</h3>
 									<div className="banner-actions">
 										<button
@@ -565,22 +659,68 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 								<ConfigJsonEditor
 									file="settings"
 									title={t("settings.general.settingsJsonTitle")}
+									collapsible
+									defaultExpanded={false}
 									reloadSignal={settingsReloadSignal}
 									onApplied={() => void loadOverview()}
 								/>
 							</>
 						) : null}
 
+						{tab === "theme" ? (
+							<section className="settings-section" data-testid="settings-theme-panel">
+								<h3>{t("settings.theme.title")}</h3>
+								<p className="connect-tip" style={{ margin: 0 }}>
+									{t("settings.theme.subtitle")}
+								</p>
+								<div className="theme-grid">
+									{THEME_LIST.map((item) => (
+										<button
+											key={item.id}
+											type="button"
+											className={`theme-tile theme-card-rich${item.id === themeId ? " active" : ""}`}
+											aria-pressed={item.id === themeId}
+											data-testid={`settings-theme-${item.id}`}
+											onClick={() => setTheme(item.id)}
+										>
+											<span className="menu-item-left">
+												<span className="swatch" style={{ background: item.swatch }} />
+												<span>{item.label}</span>
+											</span>
+											<span className="menu-item-left">
+												<span className="chip neutral mono">
+													{item.mode === "dark" ? t("settings.theme.darkLabel") : t("settings.theme.lightLabel")}
+												</span>
+												<span className="kbd-hint mono">
+													{t("settings.theme.shortcutHint", { key: item.shortcut })}
+												</span>
+												{item.id === themeId ? <Check size={13} /> : null}
+											</span>
+										</button>
+									))}
+								</div>
+							</section>
+						) : null}
+
 						{tab === "models" ? (
 							<>
 								<section className="settings-section">
 									<h3>{t("settings.models.defaultTitle")}</h3>
-									<div className="mono" style={{ fontSize: 13 }} data-testid="settings-default-model">
-										{overview?.settings.defaultProvider && overview?.settings.defaultModel
-											? `${overview.settings.defaultProvider}/${overview.settings.defaultModel}`
-											: t("settings.models.noDefault")}
+									<div style={{ fontSize: 13.5, fontWeight: 500 }} data-testid="settings-default-model">
+										{defaultProvider && defaultModelId ? (
+											<span>
+												{defaultModelObj?.name ?? defaultModelId}{" "}
+												<span className="metric-label mono">
+													({defaultProvider}/{defaultModelId})
+												</span>
+											</span>
+										) : (
+											t("settings.models.noDefault")
+										)}
 									</div>
-									<p className="connect-tip">{t("settings.models.authNote")}</p>
+									<p className="connect-tip" style={{ margin: 0 }}>
+										{t("settings.models.authNote")}
+									</p>
 								</section>
 
 								<section className="settings-section">
@@ -702,86 +842,98 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 										</form>
 									) : null}
 
-									{!overview || overview.models.details.length === 0 ? (
+									{unifiedProviders.length === 0 ? (
 										<div className="side-empty">{t("settings.models.noProviders")}</div>
 									) : (
-										overview.models.details.map((p) => (
+										unifiedProviders.map((p) => (
 											<div
 												key={p.id}
 												className="provider-card"
 												data-testid={`provider-card-${p.id}`}
 											>
 												<div className="provider-head">
-													<span className="tool-name mono">
-														{p.id}
-														{p.name ? ` (${p.name})` : ""}
-													</span>
-													<div className="banner-actions">
-														{p.hasApiKey ? (
-															<span className="chip ok mono">
-																{t("settings.models.apiKeyPresent")}
-															</span>
-														) : null}
-														<button
-															type="button"
-															className="mini-btn"
-															data-testid={`provider-edit-${p.id}`}
-															onClick={() => openEditProviderForm(p)}
+													<div className="menu-item-left">
+														<span className="tool-name mono">
+															{p.id}
+															{p.name ? ` (${p.name})` : ""}
+														</span>
+														<span
+															className={`chip ${p.source === "custom" ? "run" : "ok"} mono`}
 														>
-															{t("settings.models.editProvider")}
-														</button>
-														<button
-															type="button"
-															className="mini-btn"
-															disabled={providerBusy}
-															data-testid={`provider-delete-${p.id}`}
-															onClick={() => void handleRemoveProvider(p.id)}
-														>
-															<Trash2 size={11} />
-															<span>{t("settings.models.removeProvider")}</span>
-														</button>
+															{p.source === "custom"
+																? t("settings.models.sourceCustom")
+																: t("settings.models.sourceAuth")}
+														</span>
+														<span className="metric-label mono">
+															{t("settings.models.modelsCount", { count: p.models.length })}
+														</span>
 													</div>
+													{p.customDetail ? (
+														<div className="banner-actions">
+															{p.customDetail.hasApiKey ? (
+																<span className="chip ok mono">
+																	{t("settings.models.apiKeyPresent")}
+																</span>
+															) : null}
+															<button
+																type="button"
+																className="mini-btn"
+																data-testid={`provider-edit-${p.id}`}
+																onClick={() => openEditProviderForm(p.customDetail!)}
+															>
+																{t("settings.models.editProvider")}
+															</button>
+															<button
+																type="button"
+																className="mini-btn"
+																disabled={providerBusy}
+																data-testid={`provider-delete-${p.id}`}
+																onClick={() => void handleRemoveProvider(p.id)}
+															>
+																<Trash2 size={11} />
+																<span>{t("settings.models.removeProvider")}</span>
+															</button>
+														</div>
+													) : null}
 												</div>
 												{p.baseUrl ? (
 													<div className="palette-row-sub mono">{p.baseUrl}</div>
 												) : null}
-												{p.models.map((m) => (
-													<div key={m.id} className="provider-head" style={{ fontSize: 12.5 }}>
-														<span className="mono">{m.id}</span>
-														<button
-															type="button"
-															className="mini-btn"
-															disabled={providerBusy}
-															data-testid={`provider-set-default-${p.id}-${m.id}`}
-															onClick={() => void handleSetDefaultModel(p.id, m.id)}
-														>
-															{t("settings.models.setDefault")}
-														</button>
-													</div>
-												))}
-											</div>
-										))
-									)}
-								</section>
-
-								<section className="settings-section">
-									<h3>{t("settings.models.catalogTitle")}</h3>
-									{catalog.length === 0 ? (
-										<div className="side-empty">{t("settings.models.noCatalog")}</div>
-									) : (
-										catalog.map((m) => (
-											<div key={`${m.provider}/${m.id}`} className="provider-head" style={{ fontSize: 12.5 }}>
-												<span className="mono">
-													{m.provider}/{m.id}
-												</span>
-												<button
-													type="button"
-													className="mini-btn"
-													disabled={providerBusy}
-													onClick={() => void handleSetDefaultModel(m.provider, m.id)}
-												>
-													{t("settings.models.setDefault")}
-												</button>
+												<div className="provider-model-list">
+													{p.models.map((m) => {
+														const isDefault =
+															defaultProvider === p.id && defaultModelId === m.id;
+														const ctxLabel = fmtContext(m.contextWindow);
+														return (
+															<div key={m.id} className="provider-model-row">
+																<div className="provider-model-info">
+																	<span className="provider-model-name">{m.name}</span>
+																	{m.name !== m.id ? (
+																		<span className="metric-label mono">{m.id}</span>
+																	) : null}
+																	{ctxLabel ? (
+																		<span className="chip neutral mono">{ctxLabel}</span>
+																	) : null}
+																</div>
+																{isDefault ? (
+																	<span className="chip run mono">
+																		{t("settings.models.currentDefault")}
+																	</span>
+																) : (
+																	<button
+																		type="button"
+																		className="mini-btn"
+																		disabled={providerBusy}
+																		data-testid={`provider-set-default-${p.id}-${m.id}`}
+																		onClick={() => void handleSetDefaultModel(p.id, m.id)}
+																	>
+																		{t("settings.models.setDefault")}
+																	</button>
+																)}
+															</div>
+														);
+													})}
+												</div>
 											</div>
 										))
 									)}
@@ -791,6 +943,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 									file="models"
 									title={t("settings.models.rawJsonTitle")}
 									primary={false}
+									collapsible
+									defaultExpanded={false}
+									toggleTestId="raw-models-toggle"
 									reloadSignal={modelsReloadSignal}
 									onApplied={() => {
 										void loadOverview();
@@ -805,63 +960,94 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 								<PackagesInspectorPanel />
 								<section className="settings-section">
 									<h3>{t("settings.extensions.overviewTitle")}</h3>
-									<div className="metric-label">
-										{t("settings.extensions.extensionsCount", {
-											count: resources?.extensions.length ?? 0,
-										})}
-									</div>
-									{!resources || resources.extensions.length === 0 ? (
-										<div className="side-empty">{t("settings.extensions.none")}</div>
-									) : (
-										resources.extensions.map((ext) => (
-											<div key={ext.path} className="palette-row-sub mono">
-												{ext.name} — {ext.path}
-											</div>
-										))
-									)}
-									<div className="metric-label">
-										{t("settings.extensions.skillsCount", {
-											count: resources?.skills.length ?? 0,
-										})}
-									</div>
-									{!resources || resources.skills.length === 0 ? (
-										<div className="side-empty">{t("settings.extensions.none")}</div>
-									) : (
-										resources.skills.map((sk) => (
-											<div key={sk.name} className="palette-row-sub mono">
-												{sk.name}
-												{sk.description ? ` — ${sk.description}` : ""}
-											</div>
-										))
-									)}
-									<div className="metric-label">
-										{t("settings.extensions.commandsCount", {
-											count: resources?.commands.length ?? 0,
-										})}
-									</div>
-									{!resources || resources.commands.length === 0 ? (
-										<div className="side-empty">{t("settings.extensions.none")}</div>
-									) : (
-										resources.commands.map((cmd) => (
-											<div key={`${cmd.source}:${cmd.name}`} className="palette-row-sub mono">
-												/{cmd.name} ({cmd.source})
-											</div>
-										))
-									)}
-									<div className="metric-label">
-										{t("settings.extensions.promptsCount", {
-											count: resources?.promptTemplates.length ?? 0,
-										})}
-									</div>
-									{!resources || resources.promptTemplates.length === 0 ? (
-										<div className="side-empty">{t("settings.extensions.none")}</div>
-									) : (
-										resources.promptTemplates.map((pt) => (
-											<div key={pt.name} className="palette-row-sub mono">
-												{pt.name}
-											</div>
-										))
-									)}
+									<p className="connect-tip" style={{ margin: 0 }}>
+										{activeSessionId
+											? t("settings.extensions.overviewHint")
+											: t("settings.extensions.openSessionHint")}
+									</p>
+									{activeSessionId ? (
+										<div className="collapse-group-list">
+											{(
+												[
+													{
+														key: "extensions",
+														label: t("settings.extensions.extensionsCount", {
+															count: resources?.extensions.length ?? 0,
+														}),
+														items: (resources?.extensions ?? []).map((ext) => ({
+															id: ext.path,
+															primary: ext.path.split("/").slice(-2).join("/"),
+															sub: ext.path,
+														})),
+													},
+													{
+														key: "commands",
+														label: t("settings.extensions.commandsCount", {
+															count: resources?.commands.length ?? 0,
+														}),
+														items: (resources?.commands ?? []).map((cmd) => ({
+															id: `${cmd.source}:${cmd.name}`,
+															primary: `/${cmd.name}`,
+															sub: cmd.source,
+														})),
+													},
+													{
+														key: "prompts",
+														label: t("settings.extensions.promptsCount", {
+															count: resources?.promptTemplates.length ?? 0,
+														}),
+														items: (resources?.promptTemplates ?? []).map((pt) => ({
+															id: pt.name,
+															primary: pt.name,
+															sub: pt.description ?? "",
+														})),
+													},
+												] as const
+											).map((grp) => {
+												const isOpen = Boolean(expandedRuntimeGroups[grp.key]);
+												return (
+													<div key={grp.key} className="collapse-group">
+														<button
+															type="button"
+															className="collapse-group-head"
+															aria-expanded={isOpen}
+															data-testid={`runtime-group-${grp.key}`}
+															onClick={() =>
+																setExpandedRuntimeGroups((prev) => ({
+																	...prev,
+																	[grp.key]: !prev[grp.key],
+																}))
+															}
+														>
+															<span className="collapse-group-left">
+																{isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+																<span>{grp.label}</span>
+															</span>
+														</button>
+														{isOpen ? (
+															<div className="collapse-group-body">
+																{grp.items.length === 0 ? (
+																	<div className="side-empty">{t("settings.extensions.none")}</div>
+																) : (
+																	grp.items.map((row) => (
+																		<div
+																			key={row.id}
+																			className="palette-row-sub mono"
+																			style={{ padding: "3px 8px" }}
+																			title={row.sub || row.primary}
+																		>
+																			{row.primary}
+																			{row.sub && row.sub !== row.primary ? ` · ${row.sub}` : ""}
+																		</div>
+																	))
+																)}
+															</div>
+														) : null}
+													</div>
+												);
+											})}
+										</div>
+									) : null}
 								</section>
 							</>
 						) : null}

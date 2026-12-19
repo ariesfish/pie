@@ -477,15 +477,12 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 				: { workspaceId: workspacePath ?? "" };
 			const res = await conn.request("models.list", args);
 			if (get().conn !== conn) return;
-			set((s) => {
-				const nextGlobal = res.models.length > 0 ? res.models : s.globalModels;
-				return {
-					globalModels: nextGlobal,
-					...(workspacePath && res.models.length > 0
-						? { modelsByWorkspace: { ...s.modelsByWorkspace, [workspacePath]: res.models } }
-						: {}),
-				};
-			});
+			set((s) => ({
+				globalModels: res.models,
+				...(workspacePath
+					? { modelsByWorkspace: { ...s.modelsByWorkspace, [workspacePath]: res.models } }
+					: {}),
+			}));
 		} catch {
 			// Best-effort catalog fetch.
 		}

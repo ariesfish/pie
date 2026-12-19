@@ -2013,14 +2013,26 @@ select:focus-visible {
 }
 
 .dock-footer {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 10px 8px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--s1);
+  padding: 8px 12px 9px;
+  background: transparent;
   flex-wrap: wrap;
+}
+
+.dock-footer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 1px;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  transform: scaleY(0.5);
+  transform-origin: top;
 }
 
 .dock-controls {

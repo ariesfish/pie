@@ -112,7 +112,7 @@ export const en = {
 		emptySession: "Session ready. Send a prompt below to begin.",
 		loadOlder: "Load earlier messages",
 		youLabel: "You",
-		jumpToTurn: "Jump to prompt #{{index}}: {{preview}}",
+		jumpToTurn: "Jump to prompt: {{preview}}",
 		anchorRailLabel: "Prompt navigation anchors",
 		reasoning: "Reasoning",
 		reasoningStreaming: "Reasoning…",

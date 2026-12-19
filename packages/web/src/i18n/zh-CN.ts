@@ -112,7 +112,7 @@ export const zhCN = {
 		emptySession: "会话已就绪，在下方输入指令即可开始。",
 		loadOlder: "加载更早的消息",
 		youLabel: "你",
-		jumpToTurn: "跳转到第 {{index}} 轮提问：{{preview}}",
+		jumpToTurn: "跳转到提问：{{preview}}",
 		anchorRailLabel: "用户提问定位锚点",
 		reasoning: "Reasoning",
 		reasoningStreaming: "Reasoning…",

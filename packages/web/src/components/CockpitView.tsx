@@ -548,6 +548,8 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 	const userNodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 	const [activeAnchorId, setActiveAnchorId] = useState<string | null>(null);
 	const [flashAnchorId, setFlashAnchorId] = useState<string | null>(null);
+	const [hoveredAnchor, setHoveredAnchor] = useState<{ preview: string; top: number } | null>(null);
+	const stageRef = useRef<HTMLDivElement | null>(null);
 	const flashTimerRef = useRef<number | null>(null);
 
 	const wsModels = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] : undefined;
@@ -685,27 +687,19 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 	);
 
 	const userTurns = useMemo(() => {
-		const list: Array<{ id: string; index: number; preview: string }> = [];
-		let idx = 0;
+		const list: Array<{ id: string; preview: string }> = [];
 		for (const entry of visibleMessageEntries) {
 			if (entry.message.role === "user") {
-				idx += 1;
 				const { text } = extractUserText(entry.message as UserMessage);
 				const singleLine = text.replace(/\s+/g, " ").trim();
 				list.push({
 					id: entry.id,
-					index: idx,
-					preview: singleLine.slice(0, 80) || `#${idx}`,
+					preview: singleLine.slice(0, 72) || "…",
 				});
 			}
 		}
 		return list;
 	}, [visibleMessageEntries]);
-
-	const userTurnNumberById = useMemo(
-		() => new Map(userTurns.map((u) => [u.id, u.index])),
-		[userTurns],
-	);
 
 	const syncActiveAnchor = useCallback(() => {
 		const container = scrollRef.current;
@@ -744,36 +738,58 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 		flashTimerRef.current = window.setTimeout(() => setFlashAnchorId(null), 1200);
 	};
 
+	const showAnchorTip = (btn: HTMLButtonElement, preview: string) => {
+		const stage = stageRef.current;
+		if (!stage) return;
+		const sRect = stage.getBoundingClientRect();
+		const bRect = btn.getBoundingClientRect();
+		setHoveredAnchor({
+			preview,
+			top: bRect.top - sRect.top + bRect.height / 2,
+		});
+	};
+
 	return (
 		<div className="cockpit-wrap" data-testid="cockpit-view">
-			<div className="stream-stage">
+			<div className="stream-stage" ref={stageRef}>
 				{userTurns.length >= 2 ? (
 					<nav
 						className="prompt-anchor-rail"
 						aria-label={t("cockpit.anchorRailLabel")}
 						data-testid="prompt-anchor-rail"
+						onMouseLeave={() => setHoveredAnchor(null)}
 					>
-						{userTurns.map((turn) => {
+						{userTurns.map((turn, idx) => {
 							const isActive = activeAnchorId === turn.id;
 							return (
 								<button
 									key={turn.id}
 									type="button"
-									className={`prompt-anchor-btn mono${isActive ? " active" : ""}`}
-									title={`#${turn.index} · ${turn.preview}`}
-									aria-label={t("cockpit.jumpToTurn", {
-										index: turn.index,
-										preview: turn.preview,
-									})}
+									className={`prompt-anchor-btn${isActive ? " active" : ""}`}
+									aria-label={t("cockpit.jumpToTurn", { preview: turn.preview })}
 									aria-current={isActive ? "true" : undefined}
-									data-testid={`prompt-anchor-${turn.index}`}
+									data-testid={`prompt-anchor-${idx + 1}`}
+									onMouseEnter={(e) => showAnchorTip(e.currentTarget, turn.preview)}
+									onFocus={(e) => showAnchorTip(e.currentTarget, turn.preview)}
+									onBlur={() => setHoveredAnchor(null)}
 									onClick={() => jumpToUserTurn(turn.id)}
 								>
-									<span>{turn.index}</span>
+									<span className="prompt-anchor-bar" aria-hidden="true" />
 								</button>
 							);
 						})}
 					</nav>
+				) : null}
+
+				{hoveredAnchor ? (
+					<div
+						className="prompt-anchor-tip-float"
+						role="tooltip"
+						style={{ top: hoveredAnchor.top }}
+						data-testid="prompt-anchor-tooltip"
+					>
+						{hoveredAnchor.preview}
+					</div>
 				) : null}
 
 				<div className="stream-scroll" ref={scrollRef} onScroll={syncActiveAnchor}>
@@ -808,7 +824,6 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 						{visibleMessageEntries.map((entry) => {
 							if (entry.message.role === "user") {
 								const { text, images } = extractUserText(entry.message as UserMessage);
-								const turnNum = userTurnNumberById.get(entry.id);
 								return (
 									<div
 										key={entry.id}
@@ -824,7 +839,6 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 												<User size={11.5} strokeWidth={2} />
 												<span>{t("cockpit.youLabel")}</span>
 											</span>
-											{turnNum ? <span className="user-msg-num mono">#{turnNum}</span> : null}
 										</div>
 										<div className="user-msg-body">{text}</div>
 										{images.length > 0 ? (

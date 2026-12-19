@@ -1,5 +1,6 @@
 import MarkdownIt from "markdown-it";
 import { highlightCode } from "@getpaseo/highlight";
+import { renderMermaidSVG } from "beautiful-mermaid";
 
 function escapeHtml(text: string): string {
 	return text
@@ -62,8 +63,33 @@ function renderHighlightedCode(code: string, lang: string): string {
 	}
 }
 
+function renderMermaidSafe(code: string): string | null {
+	const trimmed = code.trim();
+	if (!trimmed) return null;
+	try {
+		const rawSvg = renderMermaidSVG(trimmed, {
+			bg: "var(--mm-bg)",
+			fg: "var(--mm-fg)",
+			line: "var(--mm-line)",
+			accent: "var(--mm-accent)",
+			muted: "var(--mm-muted)",
+			surface: "var(--mm-surface)",
+			border: "var(--mm-border)",
+			transparent: true,
+			font: "Inter, ui-sans-serif, system-ui, sans-serif",
+		});
+		if (!rawSvg || !rawSvg.includes("<svg")) return null;
+		// Strip external Google Fonts @import so rendering stays 100% offline & crisp.
+		return rawSvg.replace(/@import\s+url\([^)]+\);?/gi, "");
+	} catch {
+		return null;
+	}
+}
+
 interface MarkdownEnv {
 	copyLabel?: string;
+	diagramLabel?: string;
+	sourceLabel?: string;
 }
 
 const md = new MarkdownIt({
@@ -75,16 +101,50 @@ const md = new MarkdownIt({
 md.renderer.rules.fence = (tokens, idx, _options, env: unknown) => {
 	const token = tokens[idx]!;
 	const lang = (token.info ?? "").trim().split(/\s+/)[0] ?? "";
+	const lowerLang = lang.toLowerCase();
 	const safeLang = escapeHtml(lang || "text");
-	const copyLabel =
-		env && typeof env === "object" && "copyLabel" in env && typeof (env as MarkdownEnv).copyLabel === "string"
-			? (env as MarkdownEnv).copyLabel!
-			: "Copy";
-	const copyText = escapeHtml(copyLabel);
+	const mEnv = env && typeof env === "object" ? (env as MarkdownEnv) : {};
+	const copyText = escapeHtml(mEnv.copyLabel ?? "Copy");
+	const diagramText = escapeHtml(mEnv.diagramLabel ?? "Diagram");
+	const sourceText = escapeHtml(mEnv.sourceLabel ?? "Source");
 	const encodedRaw = encodeURIComponent(token.content);
+
+	if (lowerLang === "mermaid") {
+		const svg = renderMermaidSafe(token.content);
+		if (svg) {
+			const codeBody = escapeHtml(token.content.replace(/\n$/, ""));
+			return (
+				`<div class="mermaid-block" data-lang="mermaid" data-view="diagram">` +
+				`<div class="code-head">` +
+				`<span class="code-lang mono">mermaid</span>` +
+				`<div class="code-head-actions">` +
+				`<button type="button" class="code-copy" data-mermaid-toggle="1" data-label-diagram="${diagramText}" data-label-source="${sourceText}">${sourceText}</button>` +
+				`<button type="button" class="code-copy" data-copy-code="${encodedRaw}">${copyText}</button>` +
+				`</div>` +
+				`</div>` +
+				`<div class="mermaid-canvas">${svg}</div>` +
+				`<pre class="mermaid-source mono"><code>${codeBody}</code></pre>` +
+				`</div>`
+			);
+		}
+	}
+
 	const body = renderHighlightedCode(token.content, lang);
 	return `<div class="code-block" data-lang="${safeLang}"><div class="code-head"><span class="code-lang mono">${safeLang}</span><button type="button" class="code-copy" data-copy-code="${encodedRaw}">${copyText}</button></div><pre class="mono"><code>${body}</code></pre></div>`;
 };
+
+const defaultTableOpen =
+	md.renderer.rules.table_open ??
+	((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+const defaultTableClose =
+	md.renderer.rules.table_close ??
+	((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+
+md.renderer.rules.table_open = (tokens, idx, options, env, self) =>
+	`<div class="md-table-wrap">${defaultTableOpen(tokens, idx, options, env, self)}`;
+
+md.renderer.rules.table_close = (tokens, idx, options, env, self) =>
+	`${defaultTableClose(tokens, idx, options, env, self)}</div>`;
 
 const defaultLinkOpen =
 	md.renderer.rules.link_open ??
@@ -101,7 +161,14 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 	return defaultLinkOpen(tokens, idx, options, env, self);
 };
 
-export function renderMarkdown(source: string, opts?: { copyLabel?: string }): string {
+export function renderMarkdown(
+	source: string,
+	opts?: { copyLabel?: string; diagramLabel?: string; sourceLabel?: string },
+): string {
 	if (!source) return "";
-	return md.render(source, { copyLabel: opts?.copyLabel ?? "Copy" } satisfies MarkdownEnv);
+	return md.render(source, {
+		copyLabel: opts?.copyLabel ?? "Copy",
+		diagramLabel: opts?.diagramLabel ?? "Diagram",
+		sourceLabel: opts?.sourceLabel ?? "Source",
+	} satisfies MarkdownEnv);
 }

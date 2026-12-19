@@ -13,4 +13,23 @@ describe("@pie/web markdown renderer", () => {
 		expect(html).toContain("hl-keyword");
 		expect(html).toContain("42");
 	});
+
+	it("wraps markdown tables in horizontal scroll containers", () => {
+		const html = renderMarkdown("| Col A | Col B |\n| --- | --- |\n| 1 | 2 |");
+		expect(html).toContain('<div class="md-table-wrap"><table>');
+		expect(html).toContain("</table>\n</div>");
+		expect(html).toContain("<th>Col A</th>");
+	});
+
+	it("renders mermaid fences to themed inline SVG with diagram/source toggle and degrades cleanly", () => {
+		const html = renderMarkdown("```mermaid\ngraph LR\n  A[Client] --> B[Daemon]\n```");
+		expect(html).toContain('class="mermaid-block"');
+		expect(html).toContain("<svg");
+		expect(html).toContain("data-mermaid-toggle");
+		expect(html).not.toContain("fonts.googleapis.com");
+
+		// Invalid / incomplete streaming mermaid falls back gracefully without throwing
+		const partial = renderMarkdown("```mermaid\n\n```");
+		expect(partial).toContain('class="code-block"');
+	});
 });

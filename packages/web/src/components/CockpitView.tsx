@@ -1,6 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, ShieldAlert, Terminal, X } from "lucide-react";
+import {
+	ChevronDown,
+	ChevronRight,
+	FileCode2,
+	Search,
+	ShieldAlert,
+	User,
+	Wrench,
+	X,
+} from "lucide-react";
 import {
 	isMessageEntry,
 	type AssistantMessage,
@@ -67,10 +76,27 @@ function formatToolResultText(result: unknown): string {
 function MarkdownBlock({ text }: { text: string }) {
 	const { t } = useTranslation();
 	const copyLabel = t("common.copy");
-	const html = useMemo(() => renderMarkdown(text, { copyLabel }), [text, copyLabel]);
+	const diagramLabel = t("common.diagram");
+	const sourceLabel = t("common.source");
+	const html = useMemo(
+		() => renderMarkdown(text, { copyLabel, diagramLabel, sourceLabel }),
+		[text, copyLabel, diagramLabel, sourceLabel],
+	);
 
 	const handleClick = (ev: MouseEvent<HTMLDivElement>) => {
 		const target = ev.target as HTMLElement | null;
+		const toggleBtn = target?.closest<HTMLButtonElement>("button[data-mermaid-toggle]");
+		if (toggleBtn) {
+			const block = toggleBtn.closest<HTMLElement>(".mermaid-block");
+			if (block) {
+				const showingSource = block.dataset.view === "source";
+				block.dataset.view = showingSource ? "diagram" : "source";
+				toggleBtn.textContent = showingSource
+					? (toggleBtn.dataset.labelSource ?? sourceLabel)
+					: (toggleBtn.dataset.labelDiagram ?? diagramLabel);
+			}
+			return;
+		}
 		const btn = target?.closest<HTMLButtonElement>("button[data-copy-code]");
 		if (!btn) return;
 		const encoded = btn.dataset.copyCode;
@@ -200,6 +226,20 @@ function ToolCard({
 				? t("cockpit.toolError")
 				: t("cockpit.toolOk");
 
+	const lowerName = toolName.toLowerCase();
+	const ToolGlyph =
+		lowerName.includes("read") ||
+		lowerName.includes("edit") ||
+		lowerName.includes("write") ||
+		lowerName.includes("file")
+			? FileCode2
+			: lowerName.includes("grep") ||
+				  lowerName.includes("find") ||
+				  lowerName.includes("search") ||
+				  lowerName === "ls"
+				? Search
+				: Wrench;
+
 	return (
 		<div className="tool-card" data-testid={`tool-card-${toolName}`}>
 			<button
@@ -208,8 +248,14 @@ function ToolCard({
 				aria-expanded={expanded}
 				onClick={() => setExpanded((v) => !v)}
 			>
-				{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-				<Terminal size={13} strokeWidth={1.7} />
+				<span className="tool-chevron" aria-hidden="true">
+					{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+				</span>
+				<span
+					className={`pulse-dot ${status === "running" ? "live-pulse" : status === "error" ? "bad" : "ok"}`}
+					aria-hidden="true"
+				/>
+				<ToolGlyph size={12.5} strokeWidth={1.7} className="tool-glyph" />
 				<span className="tool-name mono">{toolName}</span>
 				<span className="tool-arg mono">{summarizeArgs(args)}</span>
 				{typeof durationMs === "number" ? (
@@ -499,6 +545,11 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 	const setStatusNotice = useSessionStore((s) => s.setStatusNotice);
 
 	const scrollRef = useRef<HTMLDivElement | null>(null);
+	const userNodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+	const [activeAnchorId, setActiveAnchorId] = useState<string | null>(null);
+	const [flashAnchorId, setFlashAnchorId] = useState<string | null>(null);
+	const flashTimerRef = useRef<number | null>(null);
+
 	const wsModels = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] : undefined;
 	const models = wsModels && wsModels.length > 0 ? wsModels : globalModels;
 
@@ -623,88 +674,204 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 			return null;
 		});
 
-	const visibleMessageEntries = entries.filter(
-		(e): e is MessageEntry =>
-			isMessageEntry(e) &&
-			(e.message.role === "user" || e.message.role === "assistant"),
+	const visibleMessageEntries = useMemo(
+		() =>
+			entries.filter(
+				(e): e is MessageEntry =>
+					isMessageEntry(e) &&
+					(e.message.role === "user" || e.message.role === "assistant"),
+			),
+		[entries],
 	);
+
+	const userTurns = useMemo(() => {
+		const list: Array<{ id: string; index: number; preview: string }> = [];
+		let idx = 0;
+		for (const entry of visibleMessageEntries) {
+			if (entry.message.role === "user") {
+				idx += 1;
+				const { text } = extractUserText(entry.message as UserMessage);
+				const singleLine = text.replace(/\s+/g, " ").trim();
+				list.push({
+					id: entry.id,
+					index: idx,
+					preview: singleLine.slice(0, 80) || `#${idx}`,
+				});
+			}
+		}
+		return list;
+	}, [visibleMessageEntries]);
+
+	const userTurnNumberById = useMemo(
+		() => new Map(userTurns.map((u) => [u.id, u.index])),
+		[userTurns],
+	);
+
+	const syncActiveAnchor = useCallback(() => {
+		const container = scrollRef.current;
+		if (!container || userTurns.length === 0) return;
+		const topEdge = container.getBoundingClientRect().top + 80;
+		let current = userTurns[0]!.id;
+		for (const u of userTurns) {
+			const el = userNodeRefs.current.get(u.id);
+			if (!el) continue;
+			if (el.getBoundingClientRect().top <= topEdge) {
+				current = u.id;
+			} else {
+				break;
+			}
+		}
+		setActiveAnchorId(current);
+	}, [userTurns]);
+
+	useEffect(() => {
+		syncActiveAnchor();
+	}, [syncActiveAnchor]);
+
+	useEffect(() => {
+		return () => {
+			if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+		};
+	}, []);
+
+	const jumpToUserTurn = (entryId: string) => {
+		const el = userNodeRefs.current.get(entryId);
+		if (!el) return;
+		el.scrollIntoView({ behavior: "smooth", block: "start" });
+		setActiveAnchorId(entryId);
+		setFlashAnchorId(entryId);
+		if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+		flashTimerRef.current = window.setTimeout(() => setFlashAnchorId(null), 1200);
+	};
 
 	return (
 		<div className="cockpit-wrap" data-testid="cockpit-view">
-			<div className="stream-scroll" ref={scrollRef}>
-				<div className="stream-col">
-					{hasMoreEntries && conn ? (
-						<button
-							type="button"
-							className="btn btn-sec"
-							style={{ alignSelf: "center" }}
-							onClick={() => void loadOlderEntries(conn)}
-						>
-							{t("cockpit.loadOlder")}
-						</button>
-					) : null}
-
-					{loading && visibleMessageEntries.length === 0 ? (
-						<div className="stream-empty">{t("cockpit.loadingSession")}</div>
-					) : null}
-
-					{!loading &&
-					visibleMessageEntries.length === 0 &&
-					!pendingUserMessage &&
-					!liveAssistantFallback &&
-					!streamingText &&
-					!streamingThinking &&
-					!isStreaming &&
-					liveTopLevelTools.length === 0 &&
-					permissions.length === 0 ? (
-						<div className="stream-empty">{t("cockpit.emptySession")}</div>
-					) : null}
-
-					{visibleMessageEntries.map((entry) => {
-						if (entry.message.role === "user") {
-							const { text, images } = extractUserText(entry.message as UserMessage);
+			<div className="stream-stage">
+				{userTurns.length >= 2 ? (
+					<nav
+						className="prompt-anchor-rail"
+						aria-label={t("cockpit.anchorRailLabel")}
+						data-testid="prompt-anchor-rail"
+					>
+						{userTurns.map((turn) => {
+							const isActive = activeAnchorId === turn.id;
 							return (
-								<div key={entry.id} className="user-msg" data-testid="user-message">
-									{text}
-									{images.length > 0 ? (
-										<div className="user-images">
-											{images.map((img, i) => (
-												<img
-													key={i}
-													className="user-img-thumb"
-													src={`data:${img.mimeType};base64,${img.data}`}
-													alt=""
-												/>
-											))}
-										</div>
-									) : null}
-								</div>
-							);
-						}
-
-						if (entry.message.role === "assistant") {
-							const msg = entry.message as AssistantMessage & {
-								durationMs?: number;
-								usage?: { reasoning?: number };
-							};
-							return (
-								<div key={entry.id} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-									{renderAssistantBlocks(entry.id, msg.content ?? [], {
-										durationMs: msg.durationMs,
-										reasoningTokens: msg.usage?.reasoning,
+								<button
+									key={turn.id}
+									type="button"
+									className={`prompt-anchor-btn mono${isActive ? " active" : ""}`}
+									title={`#${turn.index} · ${turn.preview}`}
+									aria-label={t("cockpit.jumpToTurn", {
+										index: turn.index,
+										preview: turn.preview,
 									})}
-								</div>
+									aria-current={isActive ? "true" : undefined}
+									data-testid={`prompt-anchor-${turn.index}`}
+									onClick={() => jumpToUserTurn(turn.id)}
+								>
+									<span>{turn.index}</span>
+								</button>
 							);
-						}
+						})}
+					</nav>
+				) : null}
 
-						return null;
-					})}
+				<div className="stream-scroll" ref={scrollRef} onScroll={syncActiveAnchor}>
+					<div className="stream-col">
+						{hasMoreEntries && conn ? (
+							<button
+								type="button"
+								className="btn btn-sec"
+								style={{ alignSelf: "center" }}
+								onClick={() => void loadOlderEntries(conn)}
+							>
+								{t("cockpit.loadOlder")}
+							</button>
+						) : null}
 
-					{pendingUserMessage ? (
-						<div className="user-msg" data-testid="user-message-pending">
-							{pendingUserMessage}
-						</div>
-					) : null}
+						{loading && visibleMessageEntries.length === 0 ? (
+							<div className="stream-empty">{t("cockpit.loadingSession")}</div>
+						) : null}
+
+						{!loading &&
+						visibleMessageEntries.length === 0 &&
+						!pendingUserMessage &&
+						!liveAssistantFallback &&
+						!streamingText &&
+						!streamingThinking &&
+						!isStreaming &&
+						liveTopLevelTools.length === 0 &&
+						permissions.length === 0 ? (
+							<div className="stream-empty">{t("cockpit.emptySession")}</div>
+						) : null}
+
+						{visibleMessageEntries.map((entry) => {
+							if (entry.message.role === "user") {
+								const { text, images } = extractUserText(entry.message as UserMessage);
+								const turnNum = userTurnNumberById.get(entry.id);
+								return (
+									<div
+										key={entry.id}
+										ref={(el) => {
+											if (el) userNodeRefs.current.set(entry.id, el);
+											else userNodeRefs.current.delete(entry.id);
+										}}
+										className={`user-msg${flashAnchorId === entry.id ? " jump-flash" : ""}`}
+										data-testid="user-message"
+									>
+										<div className="user-msg-head">
+											<span className="user-msg-badge">
+												<User size={11.5} strokeWidth={2} />
+												<span>{t("cockpit.youLabel")}</span>
+											</span>
+											{turnNum ? <span className="user-msg-num mono">#{turnNum}</span> : null}
+										</div>
+										<div className="user-msg-body">{text}</div>
+										{images.length > 0 ? (
+											<div className="user-images">
+												{images.map((img, i) => (
+													<img
+														key={i}
+														className="user-img-thumb"
+														src={`data:${img.mimeType};base64,${img.data}`}
+														alt=""
+													/>
+												))}
+											</div>
+										) : null}
+									</div>
+								);
+							}
+
+							if (entry.message.role === "assistant") {
+								const msg = entry.message as AssistantMessage & {
+									durationMs?: number;
+									usage?: { reasoning?: number };
+								};
+								return (
+									<div key={entry.id} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+										{renderAssistantBlocks(entry.id, msg.content ?? [], {
+											durationMs: msg.durationMs,
+											reasoningTokens: msg.usage?.reasoning,
+										})}
+									</div>
+								);
+							}
+
+							return null;
+						})}
+
+						{pendingUserMessage ? (
+							<div className="user-msg" data-testid="user-message-pending">
+								<div className="user-msg-head">
+									<span className="user-msg-badge">
+										<User size={11.5} strokeWidth={2} />
+										<span>{t("cockpit.youLabel")}</span>
+									</span>
+								</div>
+								<div className="user-msg-body">{pendingUserMessage}</div>
+							</div>
+						) : null}
 
 					{streamingThinking ? (
 						<ReasoningBlock text={streamingThinking} streaming />
@@ -818,6 +985,7 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 							{sessionError}
 						</div>
 					) : null}
+					</div>
 				</div>
 			</div>
 

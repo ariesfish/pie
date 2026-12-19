@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, GitBranch, PanelRight, Search } from "lucide-react";
 
 import { useDaemonStore } from "../stores/daemon-store";
+import { useSessionStore } from "../stores/session-store";
 import { useShellUiStore } from "../stores/shell-ui-store";
 import { getThemeMeta, THEME_LIST } from "../styles/themes";
 
@@ -22,6 +23,10 @@ export function TopBar({ onOpenCommandPalette, activeLayoutName }: TopBarProps) 
 	const activeWorkspaceId = useDaemonStore((s) => s.activeWorkspaceId);
 	const activeWorkspaceName = useDaemonStore((s) => s.activeWorkspaceName);
 	const activeBranch = useDaemonStore((s) => s.activeBranch);
+
+	const isStreaming = useSessionStore((s) => s.isStreaming);
+	const activeTools = useSessionStore((s) => s.activeTools);
+	const pendingPermissions = useSessionStore((s) => s.permissions.length);
 
 	const [themeMenuOpen, setThemeMenuOpen] = useState(false);
 	const themeAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -72,6 +77,9 @@ export function TopBar({ onOpenCommandPalette, activeLayoutName }: TopBarProps) 
 
 	const activeTheme = getThemeMeta(themeId);
 	const workspaceLabel = activeWorkspaceName ?? activeWorkspaceId ?? t("topbar.noWorkspace");
+	const runningToolCount = Object.values(activeTools).filter(
+		(tool) => tool.status === "running",
+	).length;
 
 	const dotClass =
 		status === "connected"
@@ -80,12 +88,24 @@ export function TopBar({ onOpenCommandPalette, activeLayoutName }: TopBarProps) 
 				? "pulse-dot warn"
 				: "pulse-dot bad";
 
+	const pillVariant =
+		status !== "connected" || pendingPermissions > 0 ? "warn-status" : "accent-status";
+
+	const pillDotClass =
+		status !== "connected" || pendingPermissions > 0 ? "pulse-dot warn" : "pulse-dot";
+
 	const statusText =
-		status === "connected"
-			? t("topbar.ready")
-			: status === "connecting"
-				? t("topbar.connecting")
-				: t("topbar.disconnected");
+		status === "connecting"
+			? t("topbar.connecting")
+			: status !== "connected"
+				? t("topbar.disconnected")
+				: pendingPermissions > 0
+					? t("topbar.pending")
+					: isStreaming
+						? runningToolCount > 0
+							? t("topbar.runningTools", { count: runningToolCount })
+							: t("topbar.running")
+						: t("topbar.ready");
 
 	return (
 		<header className="topbar" data-testid="web-topbar">
@@ -108,11 +128,8 @@ export function TopBar({ onOpenCommandPalette, activeLayoutName }: TopBarProps) 
 					) : null}
 				</div>
 
-				<span
-					className={`hdr-chip ${status === "connected" ? "accent-status" : "warn-status"}`}
-					data-testid="daemon-status-pill"
-				>
-					<span className={status === "connected" ? "pulse-dot" : "pulse-dot warn"} />
+				<span className={`hdr-chip ${pillVariant}`} data-testid="daemon-status-pill">
+					<span className={pillDotClass} />
 					<span className="mono">{statusText}</span>
 				</span>
 			</div>

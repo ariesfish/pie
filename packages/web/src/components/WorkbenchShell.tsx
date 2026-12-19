@@ -1,8 +1,16 @@
+import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Search } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import type { ModelRef, SessionListItem, ThinkingLevel } from "@pie/protocol";
 
 import { useDaemonStore } from "../stores/daemon-store";
+import { useSessionStore } from "../stores/session-store";
 import { useShellUiStore, type InspectorMode } from "../stores/shell-ui-store";
+import { useTabsStore, type TabItem } from "../stores/tabs-store";
+import { CockpitView } from "./CockpitView";
+import { LaunchpadView } from "./LaunchpadView";
+import { Sidebar } from "./Sidebar";
+import { TabBar } from "./TabBar";
 import { TopBar } from "./TopBar";
 
 const INSPECTOR_MODES: readonly InspectorMode[] = [
@@ -21,15 +29,172 @@ export function WorkbenchShell() {
 	const setInspectorMode = useShellUiStore((s) => s.setInspectorMode);
 
 	const status = useDaemonStore((s) => s.status);
+	const conn = useDaemonStore((s) => s.conn);
 	const error = useDaemonStore((s) => s.error);
 	const wsUrl = useDaemonStore((s) => s.wsUrl);
 	const token = useDaemonStore((s) => s.token);
-	const piVersion = useDaemonStore((s) => s.piVersion);
-	const workspaces = useDaemonStore((s) => s.workspaces);
 	const activeWorkspaceId = useDaemonStore((s) => s.activeWorkspaceId);
+	const activeWorkspaceName = useDaemonStore((s) => s.activeWorkspaceName);
 	const selectWorkspace = useDaemonStore((s) => s.selectWorkspace);
+	const createSession = useDaemonStore((s) => s.createSession);
 	const connect = useDaemonStore((s) => s.connect);
 	const disconnect = useDaemonStore((s) => s.disconnect);
+
+	const tabs = useTabsStore((s) => s.tabs);
+	const activeTabId = useTabsStore((s) => s.activeTabId);
+	const openSessionTab = useTabsStore((s) => s.openSessionTab);
+	const openLaunchpadTab = useTabsStore((s) => s.openLaunchpadTab);
+	const activateTab = useTabsStore((s) => s.activateTab);
+	const closeTab = useTabsStore((s) => s.closeTab);
+	const replaceTabWithSession = useTabsStore((s) => s.replaceTabWithSession);
+
+	const attachSession = useSessionStore((s) => s.attachSession);
+	const detachCurrent = useSessionStore((s) => s.detachCurrent);
+	const setModel = useSessionStore((s) => s.setModel);
+	const setThinkingLevel = useSessionStore((s) => s.setThinkingLevel);
+	const sendPrompt = useSessionStore((s) => s.sendPrompt);
+
+	const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+
+	// Ensure at least one Launchpad tab is open once a workspace is selected.
+	useEffect(() => {
+		if (tabs.length === 0 && activeWorkspaceId) {
+			openLaunchpadTab(activeWorkspaceId, activeWorkspaceName ?? activeWorkspaceId);
+		}
+	}, [tabs.length, activeWorkspaceId, activeWorkspaceName, openLaunchpadTab]);
+
+	// Synchronize active session attachment & active workspace whenever activeTab changes.
+	useEffect(() => {
+		if (!conn) return;
+		if (!activeTab) {
+			void detachCurrent(conn);
+			return;
+		}
+		if (activeTab.workspaceId && activeTab.workspaceId !== activeWorkspaceId) {
+			void selectWorkspace(activeTab.workspaceId);
+		}
+		if (activeTab.kind === "session" && activeTab.sessionId) {
+			void attachSession(conn, {
+				sessionId: activeTab.sessionId,
+				workspaceId: activeTab.workspaceId,
+				path: activeTab.sessionPath,
+			});
+		} else {
+			void detachCurrent(conn);
+		}
+	}, [conn, activeTab?.id, activeTab?.kind, activeTab?.sessionId, activeTab?.sessionPath, activeTab?.workspaceId]);
+
+	const handleOpenSession = useCallback(
+		(workspaceId: string, workspaceName: string, item: SessionListItem) => {
+			const title =
+				item.name?.trim() || item.firstMessage?.trim() || item.sessionId.slice(0, 8);
+			openSessionTab({
+				workspaceId,
+				workspaceName,
+				sessionId: item.sessionId,
+				sessionPath: item.path,
+				title,
+			});
+		},
+		[openSessionTab],
+	);
+
+	const handleNewSession = useCallback(
+		async (workspaceId: string, workspaceName: string) => {
+			if (!conn) return;
+			const created = await createSession(workspaceId);
+			if (!created) return;
+			openSessionTab({
+				workspaceId,
+				workspaceName,
+				sessionId: created.sessionId,
+				sessionPath: created.sessionFile,
+				title: t("common.newTask"),
+			});
+		},
+		[conn, createSession, openSessionTab, t],
+	);
+
+	const handleLaunchPrompt = useCallback(
+		async (
+			message: string,
+			images: Array<{ data: string; mimeType: string }>,
+			opts?: { model?: ModelRef; thinkingLevel?: ThinkingLevel },
+		) => {
+			const targetWs = activeTab?.workspaceId ?? activeWorkspaceId;
+			const targetWsName = activeTab?.workspaceName ?? activeWorkspaceName ?? targetWs ?? "";
+			if (!conn || !targetWs) return;
+
+			const created = await createSession(targetWs, {
+				model: opts?.model,
+				thinkingLevel: opts?.thinkingLevel,
+			});
+			if (!created) return;
+
+			const snippet = message.trim().slice(0, 40) || t("common.newTask");
+			if (activeTab && activeTab.kind === "launchpad") {
+				replaceTabWithSession(activeTab.id, {
+					workspaceId: targetWs,
+					workspaceName: targetWsName,
+					sessionId: created.sessionId,
+					sessionPath: created.sessionFile,
+					title: snippet,
+				});
+			} else {
+				openSessionTab({
+					workspaceId: targetWs,
+					workspaceName: targetWsName,
+					sessionId: created.sessionId,
+					sessionPath: created.sessionFile,
+					title: snippet,
+				});
+			}
+
+			const ok = await attachSession(conn, {
+				sessionId: created.sessionId,
+				workspaceId: targetWs,
+				path: created.sessionFile,
+			});
+			if (ok) {
+				if (opts?.model) await setModel(conn, opts.model);
+				if (opts?.thinkingLevel) await setThinkingLevel(conn, opts.thinkingLevel);
+				await sendPrompt(conn, message, images);
+			}
+		},
+		[
+			activeTab,
+			activeWorkspaceId,
+			activeWorkspaceName,
+			attachSession,
+			conn,
+			createSession,
+			openSessionTab,
+			replaceTabWithSession,
+			sendPrompt,
+			setModel,
+			setThinkingLevel,
+			t,
+		],
+	);
+
+	const handleSelectTab = useCallback(
+		(tab: TabItem) => {
+			activateTab(tab.id);
+		},
+		[activateTab],
+	);
+
+	const handleCloseTab = useCallback(
+		(tabId: string) => {
+			closeTab(tabId);
+		},
+		[closeTab],
+	);
+
+	const handleNewTab = useCallback(() => {
+		if (!activeWorkspaceId) return;
+		openLaunchpadTab(activeWorkspaceId, activeWorkspaceName ?? activeWorkspaceId);
+	}, [activeWorkspaceId, activeWorkspaceName, openLaunchpadTab]);
 
 	const showReconnectBanner =
 		status === "disconnected" || status === "failed" || status === "connecting";
@@ -70,83 +235,27 @@ export function WorkbenchShell() {
 			) : null}
 
 			<div className="workbench">
-				<aside className="sidebar" data-testid="web-sidebar">
-					<div className="side-search">
-						<div className="search-box">
-							<Search size={13} strokeWidth={1.6} />
-							<input
-								type="text"
-								aria-label={t("sidebar.searchPlaceholder")}
-								placeholder={t("sidebar.searchPlaceholder")}
-								readOnly
-							/>
-							<span className="kbd-hint mono">/</span>
-						</div>
-					</div>
-
-					<div className="side-section">
-						<span>{t("sidebar.workspaces")}</span>
-					</div>
-
-					<div className="side-list">
-						{workspaces.length === 0 ? (
-							<div className="side-empty">{t("sidebar.noWorkspaces")}</div>
-						) : (
-							workspaces.map((ws) => {
-								const active = ws.path === activeWorkspaceId;
-								return (
-									<button
-										key={ws.path}
-										type="button"
-										aria-current={active ? "page" : undefined}
-										className={`menu-item${active ? " active" : ""}`}
-										onClick={() => void selectWorkspace(ws.path)}
-									>
-										<span className="menu-item-left">
-											<span className={active ? "pulse-dot" : "pulse-dot idle"} />
-											<span>{ws.name}</span>
-										</span>
-									</button>
-								);
-							})
-						)}
-						<div className="side-hint">{t("sidebar.emptyHint")}</div>
-					</div>
-
-					<div className="side-footer">
-						<span>{t("sidebar.settingsShortcut")}</span>
-						<span className="mono">{piVersion ? `Pi ${piVersion}` : "Pi"}</span>
-					</div>
-				</aside>
+				<Sidebar
+					onOpenSession={handleOpenSession}
+					onNewSession={(ws, name) => void handleNewSession(ws, name)}
+				/>
 
 				<main className="stage" data-testid="web-stage">
-					<div className="tab-strip">
-						<div className="tab-pill">
-							<span className="pulse-dot ok" />
-							<span>{t("stage.tabPlaceholder")}</span>
-						</div>
-					</div>
+					<TabBar
+						onSelectTab={handleSelectTab}
+						onCloseTab={handleCloseTab}
+						onNewTab={handleNewTab}
+					/>
 
-					<div className="dot-canvas dot-bg">
-						<div className="empty-card">
-							<span className="meta-pill mono">
-								<span className="pulse-dot ok" />
-								<span>{wsUrl ?? "ws://127.0.0.1:8760"}</span>
-							</span>
-							<h2>{t("stage.readyTitle")}</h2>
-							<p>
-								{t("stage.readyBody", {
-									daemon: wsUrl ?? "daemon",
-									piVersion: piVersion ?? "—",
-								})}
-							</p>
-							<p className="mono empty-card-meta">
-								{activeWorkspaceId
-									? t("stage.workspaceLine", { workspace: activeWorkspaceId })
-									: t("stage.noWorkspaceLine")}
-							</p>
-						</div>
-					</div>
+					{activeTab?.kind === "session" ? (
+						<CockpitView />
+					) : (
+						<LaunchpadView
+							workspaceId={activeTab?.workspaceId ?? activeWorkspaceId}
+							workspaceName={activeTab?.workspaceName ?? activeWorkspaceName}
+							onLaunchPrompt={handleLaunchPrompt}
+						/>
+					)}
 				</main>
 
 				{inspectorOpen ? (

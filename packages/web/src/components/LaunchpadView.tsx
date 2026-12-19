@@ -1,0 +1,151 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { GitBranch, Sparkles } from "lucide-react";
+import type { ModelRef, ThinkingLevel } from "@pie/protocol";
+
+import { useDaemonStore } from "../stores/daemon-store";
+import { CommandDock } from "./CommandDock";
+
+export interface LaunchpadViewProps {
+	workspaceId: string | null;
+	workspaceName: string | null;
+	onLaunchPrompt: (
+		message: string,
+		images: Array<{ data: string; mimeType: string }>,
+		opts?: { model?: ModelRef; thinkingLevel?: ThinkingLevel },
+	) => Promise<void>;
+}
+
+export function LaunchpadView({
+	workspaceId,
+	workspaceName,
+	onLaunchPrompt,
+}: LaunchpadViewProps) {
+	const { t } = useTranslation();
+	const branchesByWorkspace = useDaemonStore((s) => s.branchesByWorkspace);
+	const modelsByWorkspace = useDaemonStore((s) => s.modelsByWorkspace);
+	const skillsCountByWorkspace = useDaemonStore((s) => s.skillsCountByWorkspace);
+	const [selectedModel, setSelectedModel] = useState<ModelRef | null>(null);
+	const [thinking, setThinking] = useState<ThinkingLevel>("medium");
+	const [launching, setLaunching] = useState(false);
+
+	const branch = workspaceId ? branchesByWorkspace[workspaceId] ?? null : null;
+	const models = workspaceId ? modelsByWorkspace[workspaceId] ?? [] : [];
+	const skillsCount = workspaceId ? skillsCountByWorkspace[workspaceId] ?? 0 : 0;
+
+	const cards = [
+		{
+			id: "review",
+			title: t("launchpad.cards.reviewTitle"),
+			tag: t("launchpad.cards.reviewTag"),
+			desc: t("launchpad.cards.reviewDesc"),
+			prompt: t("launchpad.cards.reviewPrompt"),
+		},
+		{
+			id: "test",
+			title: t("launchpad.cards.testTitle"),
+			tag: t("launchpad.cards.testTag"),
+			desc: t("launchpad.cards.testDesc"),
+			prompt: t("launchpad.cards.testPrompt"),
+		},
+		{
+			id: "explore",
+			title: t("launchpad.cards.exploreTitle"),
+			tag: t("launchpad.cards.exploreTag"),
+			desc: t("launchpad.cards.exploreDesc"),
+			prompt: t("launchpad.cards.explorePrompt"),
+		},
+		{
+			id: "docs",
+			title: t("launchpad.cards.docsTitle"),
+			tag: t("launchpad.cards.docsTag"),
+			desc: t("launchpad.cards.docsDesc"),
+			prompt: t("launchpad.cards.docsPrompt"),
+		},
+	];
+
+	const runLaunch = async (
+		prompt: string,
+		images: Array<{ data: string; mimeType: string }> = [],
+	) => {
+		if (!workspaceId || launching) return;
+		setLaunching(true);
+		try {
+			await onLaunchPrompt(prompt, images, {
+				model: selectedModel ?? undefined,
+				thinkingLevel: thinking,
+			});
+		} finally {
+			setLaunching(false);
+		}
+	};
+
+	return (
+		<div className="launchpad-wrap" data-testid="launchpad-view">
+			<div className="launchpad-canvas dot-bg">
+				<div className="launchpad-inner">
+					<div className="launch-badge mono">
+						<span className="pulse-dot ok" />
+						<span>{workspaceName ?? t("topbar.noWorkspace")}</span>
+						{branch ? (
+							<>
+								<span>·</span>
+								<span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+									<GitBranch size={11} />
+									{branch}
+								</span>
+							</>
+						) : null}
+						<span>·</span>
+						<span>{t("launchpad.skillsCount", { count: skillsCount })}</span>
+						<span>·</span>
+						<span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+							<Sparkles size={11} />
+							{selectedModel
+								? `${selectedModel.provider}/${selectedModel.id}`
+								: t("launchpad.modelsCount", { count: models.length })}
+						</span>
+					</div>
+
+					<div className="launch-hero">
+						<h2>{t("launchpad.title")}</h2>
+						<p>
+							{workspaceId ? t("launchpad.subtitle") : t("launchpad.noWorkspaceHint")}
+						</p>
+					</div>
+
+					<div className="mission-grid">
+						{cards.map((card) => (
+							<button
+								key={card.id}
+								type="button"
+								className="mission-card"
+								data-testid={`launchpad-card-${card.id}`}
+								disabled={!workspaceId || launching}
+								onClick={() => void runLaunch(card.prompt)}
+							>
+								<div className="mission-top">
+									<span>{card.title}</span>
+									<span className="mission-tag mono">{card.tag}</span>
+								</div>
+								<span className="mission-desc">{card.desc}</span>
+							</button>
+						))}
+					</div>
+				</div>
+			</div>
+
+			<CommandDock
+				isStreaming={false}
+				disabled={!workspaceId || launching}
+				models={models}
+				currentModel={selectedModel}
+				thinkingLevel={thinking}
+				contextUsage={null}
+				onSend={(msg, imgs) => runLaunch(msg, imgs)}
+				onSelectModel={(m) => setSelectedModel(m)}
+				onSelectThinking={(lvl) => setThinking(lvl)}
+			/>
+		</div>
+	);
+}

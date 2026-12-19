@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { ConnectScreen } from "./components/ConnectScreen";
 import { WorkbenchShell } from "./components/WorkbenchShell";
+import { isEditableElement } from "./lib/dom";
 import {
 	parseInitialConnectionParams,
 	stripTokenFromLocation,
@@ -8,13 +9,6 @@ import {
 import { useDaemonStore } from "./stores/daemon-store";
 import { useShellUiStore } from "./stores/shell-ui-store";
 import { resolveThemeFromShortcutKey } from "./styles/themes";
-
-function isEditableElement(target: EventTarget | null): boolean {
-	if (!target || typeof target !== "object") return false;
-	const el = target as { tagName?: string; isContentEditable?: boolean };
-	const tag = el.tagName?.toUpperCase();
-	return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(el.isContentEditable);
-}
 
 export function App() {
 	const initial = useMemo(() => parseInitialConnectionParams(window.location.search), []);

@@ -2008,6 +2008,11 @@ select:focus-visible {
   outline: none;
 }
 
+.dock-textarea:focus,
+.dock-textarea:focus-visible {
+  outline: none;
+}
+
 .dock-textarea::placeholder {
   color: var(--fg3);
 }

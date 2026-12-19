@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { SessionTreeStore, type PieConnection } from "@pie/client";
 import {
 	isMessageEntry,
+	type AssistantMessage,
 	type ContextUsage,
 	type EntryId,
 	type EventEnvelope,
@@ -14,6 +15,7 @@ import {
 } from "@pie/protocol";
 
 export type SessionDotStatus = "idle" | "running" | "pending";
+export type LivePhase = "idle" | "submitting" | "thinking" | "tool" | "responding";
 
 export interface LiveToolState {
 	toolCallId: string;
@@ -65,6 +67,10 @@ function makeBlankActiveSession() {
 		isStreaming: false,
 		isCompacting: false,
 		isRetrying: false,
+		livePhase: "idle" as LivePhase,
+		streamStartedAt: null as number | null,
+		pendingUserMessage: null as string | null,
+		liveAssistantFallback: null as AssistantMessage | null,
 		model: null as ModelRef | null,
 		thinkingLevel: "off" as ThinkingLevel,
 		queues: { steering: [] as string[], followUp: [] as string[] },
@@ -77,16 +83,23 @@ function makeBlankActiveSession() {
 		extDialog: null as ExtDialogData | null,
 		retryInfo: null as { attempt: number; maxAttempts: number; errorMessage: string } | null,
 		sessionError: null as string | null,
+		statusNotice: null as string | null,
 	};
 }
 
-function computeDotStatus(
-	sessionId: string,
-	isStreaming: boolean,
-): SessionDotStatus {
+function computeDotStatus(sessionId: string, isStreaming: boolean): SessionDotStatus {
 	const pending = pendingPermissionsBySession.get(sessionId);
 	if (pending && pending.size > 0) return "pending";
 	return isStreaming ? "running" : "idle";
+}
+
+function isAssistantMessageObj(val: unknown): val is AssistantMessage {
+	return Boolean(
+		val &&
+			typeof val === "object" &&
+			(val as { role?: unknown }).role === "assistant" &&
+			Array.isArray((val as { content?: unknown }).content),
+	);
 }
 
 interface SessionState {
@@ -101,6 +114,10 @@ interface SessionState {
 	isStreaming: boolean;
 	isCompacting: boolean;
 	isRetrying: boolean;
+	livePhase: LivePhase;
+	streamStartedAt: number | null;
+	pendingUserMessage: string | null;
+	liveAssistantFallback: AssistantMessage | null;
 	retryInfo: { attempt: number; maxAttempts: number; errorMessage: string } | null;
 	model: ModelRef | null;
 	thinkingLevel: ThinkingLevel;
@@ -108,20 +125,20 @@ interface SessionState {
 	contextUsage: ContextUsage | null;
 	stats: SessionStatsSnapshot | null;
 
-	// Transient streaming buffers for the active session only
 	streamingText: string;
 	streamingThinking: string;
 	activeTools: Record<string, LiveToolState>;
 	permissions: PermissionRequestData[];
 	extDialog: ExtDialogData | null;
 	sessionError: string | null;
+	statusNotice: string | null;
 
-	// Lightweight status dots for all sessions (including background tabs)
 	sessionStatuses: Record<string, SessionDotStatus>;
 
 	attachSession: (conn: PieConnection, target: AttachSessionTarget) => Promise<boolean>;
 	detachCurrent: (conn: PieConnection | null) => Promise<void>;
-	handleEvent: (ev: EventEnvelope) => void;
+	handleEvent: (ev: EventEnvelope, conn?: PieConnection) => void;
+	resyncActiveSession: (conn: PieConnection, sessionId: string) => Promise<void>;
 	sendPrompt: (
 		conn: PieConnection,
 		message: string,
@@ -156,6 +173,7 @@ interface SessionState {
 	) => Promise<void>;
 	refreshStats: (conn: PieConnection) => Promise<void>;
 	loadOlderEntries: (conn: PieConnection) => Promise<void>;
+	setStatusNotice: (msg: string | null) => void;
 	reset: () => void;
 }
 
@@ -166,8 +184,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 	sessionStatuses: {},
 
 	async attachSession(conn, target) {
-		// Reuse in-flight attach for the same (conn, sessionId) so React effects
-		// and imperative Launchpad launches never race and detach each other.
 		if (
 			inFlightAttach &&
 			inFlightAttach.conn === conn &&
@@ -184,7 +200,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 		const seq = ++attachSeq;
 
 		const run = async (): Promise<boolean> => {
-			// Strictly detach previous session before attaching the new one.
 			if (prevSessionId && prevSessionId !== target.sessionId) {
 				try {
 					await conn.request("session.detach", { sessionId: prevSessionId });
@@ -214,14 +229,17 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 					void conn.request("session.detach", { sessionId: target.sessionId }).catch(() => {});
 					return false;
 				}
+				const streaming = res.runState === "streaming";
 				set((s) => ({
 					loading: false,
-					isStreaming: res.runState === "streaming",
+					isStreaming: streaming,
 					isCompacting: res.runState === "compacting",
 					isRetrying: res.runState === "retrying",
+					livePhase: streaming ? "thinking" : "idle",
+					streamStartedAt: streaming ? (s.streamStartedAt ?? Date.now()) : null,
 					sessionStatuses: {
 						...s.sessionStatuses,
-						[target.sessionId]: computeDotStatus(target.sessionId, res.runState === "streaming"),
+						[target.sessionId]: computeDotStatus(target.sessionId, streaming),
 					},
 				}));
 				void get().refreshStats(conn);
@@ -266,17 +284,73 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 		}
 	},
 
-	handleEvent(ev) {
-		const activeId = get().activeSessionId;
+	async resyncActiveSession(conn, sessionId) {
+		if (get().activeSessionId !== sessionId) return;
+		try {
+			const [treeRes, entriesRes] = await Promise.all([
+				conn.request("session.tree", { sessionId }),
+				conn.request("session.entries", { sessionId, limit: 200 }),
+			]);
+			if (get().activeSessionId !== sessionId) return;
+			const cur = get();
+			treeStore.applySnapshot({
+				sessionId,
+				workspaceId: cur.activeWorkspaceId ?? "",
+				snapshotVersion: 1,
+				tree: treeRes.tree,
+				leafId: entriesRes.leafId || treeRes.leafId,
+				entries: entriesRes.entries,
+				entryWindow: { hasMore: entriesRes.hasMore, nextCursor: entriesRes.nextCursor },
+				state: {
+					model: cur.model ?? undefined,
+					thinkingLevel: cur.thinkingLevel,
+					isStreaming: cur.isStreaming,
+					isCompacting: cur.isCompacting,
+					isRetrying: cur.isRetrying,
+					autoCompaction: true,
+					steeringMode: "one-at-a-time",
+					followUpMode: "one-at-a-time",
+					pendingMessages: 0,
+					messageCount: entriesRes.entries.length,
+				},
+				queues: cur.queues,
+				contextUsage: cur.contextUsage ?? undefined,
+			});
+			set({
+				entries: treeStore.timeline(),
+				tree: treeStore.treeNodes(),
+				leafId: treeStore.currentLeafId,
+				hasMoreEntries: treeStore.hasOlderEntries,
+				nextCursor: treeStore.olderCursor,
+				pendingUserMessage: null,
+				liveAssistantFallback: null,
+			});
+		} catch {
+			// Best-effort resync.
+		}
+	},
 
-		// Background-capable status updates first (work even for non-active sessions).
+	handleEvent(ev, conn) {
+		const activeId = get().activeSessionId;
+		const effectiveConn = conn ?? attachedConn;
+
 		if (ev.ev === "session.state.changed") {
 			const { sessionId, isStreaming, isCompacting, isRetrying } = ev.data;
 			const nextDot = computeDotStatus(sessionId, isStreaming);
 			set((s) => ({
 				sessionStatuses: { ...s.sessionStatuses, [sessionId]: nextDot },
 				...(sessionId === activeId
-					? { isStreaming, isCompacting, isRetrying }
+					? {
+							isStreaming,
+							isCompacting,
+							isRetrying,
+							livePhase: isStreaming
+								? s.livePhase === "idle"
+									? "thinking"
+									: s.livePhase
+								: "idle",
+							streamStartedAt: isStreaming ? (s.streamStartedAt ?? Date.now()) : null,
+						}
 					: {}),
 			}));
 			return;
@@ -308,7 +382,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 			const bucket = pendingPermissionsBySession.get(sessionId);
 			bucket?.delete(requestId);
 			set((s) => {
-				const running = sessionId === activeId ? s.isStreaming : s.sessionStatuses[sessionId] === "running";
+				const running =
+					sessionId === activeId ? s.isStreaming : s.sessionStatuses[sessionId] === "running";
 				return {
 					sessionStatuses: {
 						...s.sessionStatuses,
@@ -322,7 +397,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 			return;
 		}
 
-		// Snapshot initializes the authoritative SessionTreeStore for active session.
 		if (ev.ev === "session.snapshot") {
 			const snap = ev.data.snapshot;
 			if (snap.sessionId !== activeId) return;
@@ -337,6 +411,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 				isStreaming: snap.state.isStreaming,
 				isCompacting: snap.state.isCompacting,
 				isRetrying: snap.state.isRetrying,
+				livePhase: snap.state.isStreaming ? "thinking" : "idle",
+				streamStartedAt: snap.state.isStreaming ? (s.streamStartedAt ?? Date.now()) : null,
+				pendingUserMessage: null,
+				liveAssistantFallback: null,
 				model: snap.state.model ?? s.model,
 				thinkingLevel: snap.state.thinkingLevel ?? "off",
 				queues: {
@@ -352,59 +430,126 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 			return;
 		}
 
-		// Strict sessionId isolation for all remaining active-session events.
 		const eventSessionId = (ev.data as { sessionId?: string } | undefined)?.sessionId;
 		if (!activeId || !eventSessionId || eventSessionId !== activeId) return;
 
 		switch (ev.ev) {
 			case "session.run.started":
+			case "session.turn.started":
 				set((s) => ({
 					isStreaming: true,
+					livePhase: s.livePhase === "tool" || s.livePhase === "responding" ? s.livePhase : "thinking",
+					streamStartedAt: s.streamStartedAt ?? Date.now(),
 					sessionError: null,
 					sessionStatuses: { ...s.sessionStatuses, [activeId]: computeDotStatus(activeId, true) },
 				}));
 				break;
 
+			case "session.message.started": {
+				const msg = ev.data.message as { role?: string } | undefined;
+				if (msg?.role === "assistant") {
+					set((s) => ({
+						isStreaming: true,
+						livePhase: "thinking",
+						streamStartedAt: s.streamStartedAt ?? Date.now(),
+					}));
+				}
+				break;
+			}
+
+			case "session.message.ended": {
+				const msg = ev.data.message;
+				if (isAssistantMessageObj(msg)) {
+					set({
+						liveAssistantFallback: msg,
+						streamingText: "",
+						streamingThinking: "",
+					});
+				}
+				break;
+			}
+
+			case "session.turn.ended": {
+				const msg = ev.data.message;
+				if (isAssistantMessageObj(msg)) {
+					set({ liveAssistantFallback: msg });
+				}
+				if (effectiveConn) {
+					void get().refreshStats(effectiveConn);
+				}
+				break;
+			}
+
 			case "session.run.ended":
-			case "session.settled":
+			case "session.settled": {
+				const needsResync = Boolean(get().liveAssistantFallback || get().pendingUserMessage);
 				set((s) => ({
 					isStreaming: false,
+					livePhase: "idle",
+					streamStartedAt: null,
 					streamingText: "",
 					streamingThinking: "",
 					retryInfo: null,
 					sessionStatuses: { ...s.sessionStatuses, [activeId]: computeDotStatus(activeId, false) },
 				}));
+				if (effectiveConn) {
+					void get().refreshStats(effectiveConn);
+					if (needsResync) {
+						void get().resyncActiveSession(effectiveConn, activeId);
+					}
+				}
 				break;
+			}
 
 			case "session.partial.delta": {
 				const { kind, delta } = ev.data;
 				if (kind === "text") {
-					set((s) => ({ streamingText: s.streamingText + delta }));
+					set((s) => ({
+						isStreaming: true,
+						livePhase: "responding",
+						streamStartedAt: s.streamStartedAt ?? Date.now(),
+						streamingText: s.streamingText + delta,
+					}));
 				} else if (kind === "thinking") {
-					set((s) => ({ streamingThinking: s.streamingThinking + delta }));
+					set((s) => ({
+						isStreaming: true,
+						livePhase: "thinking",
+						streamStartedAt: s.streamStartedAt ?? Date.now(),
+						streamingThinking: s.streamingThinking + delta,
+					}));
 				}
 				break;
 			}
 
 			case "session.entry.appended": {
 				const { entry, leafId } = ev.data;
+				const isUserMsg = isMessageEntry(entry) && entry.message.role === "user";
+				const isAsstMsg = isMessageEntry(entry) && entry.message.role === "assistant";
 				try {
 					treeStore.applyEvent(ev);
 					set({
 						entries: treeStore.timeline(),
 						tree: treeStore.treeNodes(),
 						leafId: treeStore.currentLeafId,
-						// Clear live text/thinking when an assistant message commits.
-						...(isMessageEntry(entry) && entry.message.role === "assistant"
-							? { streamingText: "", streamingThinking: "" }
+						...(isUserMsg ? { pendingUserMessage: null } : {}),
+						...(isAsstMsg
+							? { streamingText: "", streamingThinking: "", liveAssistantFallback: null }
 							: {}),
 					});
 				} catch {
-					// Fallback append if seq gap occurs before resync.
+					// GapDetectedError: merge immediately so UI never drops messages,
+					// and trigger background tree/entries resync so SessionTreeStore heals.
 					set((s) => ({
 						entries: s.entries.some((e) => e.id === entry.id) ? s.entries : [...s.entries, entry],
 						leafId: leafId ?? s.leafId,
+						...(isUserMsg ? { pendingUserMessage: null } : {}),
+						...(isAsstMsg
+							? { streamingText: "", streamingThinking: "", liveAssistantFallback: null }
+							: {}),
 					}));
+					if (effectiveConn) {
+						void get().resyncActiveSession(effectiveConn, activeId);
+					}
 				}
 				break;
 			}
@@ -419,6 +564,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 					});
 				} catch {
 					set({ leafId: ev.data.leafId });
+					if (effectiveConn) {
+						void get().resyncActiveSession(effectiveConn, activeId);
+					}
 				}
 				break;
 			}
@@ -426,6 +574,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 			case "session.tool.started": {
 				const d = ev.data;
 				set((s) => ({
+					livePhase: "tool",
 					activeTools: {
 						...s.activeTools,
 						[d.toolCallId]: {
@@ -482,6 +631,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 				set((s) => {
 					const existing = s.activeTools[d.toolCallId];
 					return {
+						livePhase: s.isStreaming ? "thinking" : "idle",
 						activeTools: {
 							...s.activeTools,
 							[d.toolCallId]: {
@@ -490,7 +640,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 								args: existing?.args ?? {},
 								status: d.isError ? "error" : "ok",
 								startedAt: existing?.startedAt ?? Date.now(),
-								durationMs: d.durationMs ?? (existing ? Date.now() - existing.startedAt : undefined),
+								durationMs:
+									d.durationMs ?? (existing ? Date.now() - existing.startedAt : undefined),
 								partialOutput: existing?.partialOutput ?? "",
 								result: d.result,
 								parentToolCallId: d.parentToolCallId ?? existing?.parentToolCallId,
@@ -551,9 +702,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 				break;
 
 			case "session.ext.dialog.settled":
-				set((s) =>
-					s.extDialog?.requestId === ev.data.requestId ? { extDialog: null } : s,
-				);
+				set((s) => (s.extDialog?.requestId === ev.data.requestId ? { extDialog: null } : s));
 				break;
 
 			default:
@@ -564,16 +713,38 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 	async sendPrompt(conn, message, images) {
 		const sessionId = get().activeSessionId;
 		if (!sessionId) return;
-		set({ sessionError: null });
+		set({
+			sessionError: null,
+			statusNotice: null,
+			pendingUserMessage: message,
+			isStreaming: true,
+			livePhase: "submitting",
+			streamStartedAt: Date.now(),
+		});
 		try {
-			await conn.request("session.prompt", {
+			const res = await conn.request("session.prompt", {
 				sessionId,
 				message,
 				images: images && images.length > 0 ? images : undefined,
 				delivery: "auto",
 			});
+			if (res.disposition === "handled") {
+				// Extension slash command handled synchronously without an LLM run.
+				set({
+					pendingUserMessage: null,
+					isStreaming: false,
+					livePhase: "idle",
+					streamStartedAt: null,
+				});
+			}
 		} catch (err) {
-			set({ sessionError: err instanceof Error ? err.message : String(err) });
+			set({
+				pendingUserMessage: null,
+				isStreaming: false,
+				livePhase: "idle",
+				streamStartedAt: null,
+				sessionError: err instanceof Error ? err.message : String(err),
+			});
 		}
 	},
 
@@ -754,6 +925,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 		} catch {
 			// Best-effort pagination.
 		}
+	},
+
+	setStatusNotice(msg) {
+		set({ statusNotice: msg });
 	},
 
 	reset() {

@@ -150,6 +150,22 @@ export function registerSessionCommands(router: CommandRouter, deps: HandlerDeps
 		return {};
 	});
 
+	router.register("session.delete", async (args, ctx) => {
+		const sessionId = requiredString(args, "sessionId");
+		const existing = deps.registry.get(sessionId);
+		if (existing && existing.writerConnection && existing.writerConnection !== ctx.connection.id) {
+			const lockError = requireWriter(existing, ctx.connection);
+			if (lockError) throw lockError;
+		}
+		const result = await deps.registry.deleteSession(sessionId);
+		if (!result.deleted) {
+			throw new HostSessionError(`Session not found: ${sessionId}`, "not_found");
+		}
+		ctx.connection.subscribed.delete(sessionId);
+		deps.broadcastAll("daemon.sessions.changed", { workspaceId: result.workspaceId });
+		return result;
+	});
+
 	router.register("session.stats", async (args) => {
 		const host = requireHost(deps, args);
 		if (host instanceof HostSessionError) throw host;

@@ -220,7 +220,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 	const piAgentDir = useDaemonStore((s) => s.piAgentDir);
 	const activeWorkspaceId = useDaemonStore((s) => s.activeWorkspaceId);
 	const modelsByWorkspace = useDaemonStore((s) => s.modelsByWorkspace);
+	const globalModels = useDaemonStore((s) => s.globalModels);
 	const refreshModels = useDaemonStore((s) => s.refreshModels);
+	const refreshConfigDefaults = useDaemonStore((s) => s.refreshConfigDefaults);
 	const connect = useDaemonStore((s) => s.connect);
 	const disconnect = useDaemonStore((s) => s.disconnect);
 
@@ -401,6 +403,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 			const appliedCount = applied.sessions.filter((s) => s.status === "applied").length;
 			setModelsNotice(t("settings.general.applied", { count: appliedCount }));
 			setSettingsReloadSignal((n) => n + 1);
+			void refreshConfigDefaults();
 			await loadOverview();
 		} catch (err) {
 			setModelsError(err instanceof Error ? err.message : String(err));
@@ -409,7 +412,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 		}
 	};
 
-	const catalog = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] ?? [] : [];
+	const wsCatalog = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] : undefined;
+	const catalog = wsCatalog && wsCatalog.length > 0 ? wsCatalog : globalModels;
 	const currentLocale: WebLocale = i18n.language === "zh-CN" ? "zh-CN" : "en";
 
 	return (

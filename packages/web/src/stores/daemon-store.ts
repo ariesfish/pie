@@ -22,6 +22,18 @@ export type ConnectionStatus = "idle" | "connecting" | "connected" | "failed" | 
 export type ConnectionErrorKind = "invalid_url" | "connect" | null;
 export type DaemonEventListener = (event: EventEnvelope) => void;
 
+export interface RemoteSlashCommand {
+	name: string;
+	description?: string;
+	source: "extension" | "prompt" | "skill";
+}
+
+export interface DefaultModelConfig {
+	provider?: string;
+	model?: string;
+	thinkingLevel?: ThinkingLevel;
+}
+
 export interface ActivityEventRow {
 	id: string;
 	seq: number;
@@ -70,6 +82,8 @@ function safeClose(conn: PieConnection | null): void {
 	}
 }
 
+const VALID_THINKING = new Set<string>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
 interface DaemonState {
 	status: ConnectionStatus;
 	conn: PieConnection | null;
@@ -86,6 +100,10 @@ interface DaemonState {
 	branchesByWorkspace: Record<string, string | null>;
 	sessionsByWorkspace: Record<string, SessionListItem[]>;
 	modelsByWorkspace: Record<string, ModelCatalogItem[]>;
+	globalModels: ModelCatalogItem[];
+	defaultModelConfig: DefaultModelConfig | null;
+	globalCommands: RemoteSlashCommand[];
+	commandsBySession: Record<string, RemoteSlashCommand[]>;
 	skillsCountByWorkspace: Record<string, number>;
 	activityLog: ActivityEventRow[];
 	errorKind: ConnectionErrorKind;
@@ -96,12 +114,15 @@ interface DaemonState {
 	selectWorkspace: (workspacePath: string) => Promise<void>;
 	refreshWorkspaces: () => Promise<void>;
 	refreshSessions: (workspacePath: string) => Promise<SessionListItem[]>;
-	refreshModels: (workspacePath: string) => Promise<void>;
+	refreshModels: (workspacePath?: string, sessionId?: string) => Promise<void>;
+	refreshConfigDefaults: () => Promise<void>;
+	refreshCommands: (sessionId: string) => Promise<void>;
 	createSession: (
 		workspacePath: string,
 		opts?: { name?: string; model?: ModelRef; thinkingLevel?: ThinkingLevel },
 	) => Promise<{ sessionId: string; sessionFile?: string } | null>;
 	renameSession: (sessionId: string, name: string) => Promise<void>;
+	deleteSession: (sessionId: string) => Promise<boolean>;
 	clearActivityLog: () => void;
 }
 
@@ -121,6 +142,10 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 	branchesByWorkspace: {},
 	sessionsByWorkspace: {},
 	modelsByWorkspace: {},
+	globalModels: [],
+	defaultModelConfig: null,
+	globalCommands: [],
+	commandsBySession: {},
 	skillsCountByWorkspace: {},
 	activityLog: [],
 	errorKind: null,
@@ -159,7 +184,6 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 			conn.onEvent((ev) => {
 				if (get().conn !== conn) return;
 
-				// Record non-delta events into the activity timeline for Inspector Log mode.
 				if (ev.ev !== "session.partial.delta" && ev.ev !== "session.tool.bashDelta") {
 					set((s) => {
 						const row: ActivityEventRow = {
@@ -174,7 +198,6 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 					});
 				}
 
-				// Update session-list cache on list-level events.
 				if (ev.ev === "session.summary.updated") {
 					const item = ev.data.item;
 					set((s) => {
@@ -215,7 +238,7 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 					}
 				}
 
-				useSessionStore.getState().handleEvent(ev);
+				useSessionStore.getState().handleEvent(ev, conn);
 				for (const listener of eventListeners) {
 					listener(ev);
 				}
@@ -251,6 +274,10 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 				error: null,
 			});
 
+			// Sync configured default model/thinking and full model catalog immediately on connect.
+			void get().refreshConfigDefaults();
+			void get().refreshModels();
+
 			if (initialWorkspace && initialWorkspace.trim()) {
 				await get().selectWorkspace(initialWorkspace.trim());
 			}
@@ -260,7 +287,6 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 				await get().selectWorkspace(get().workspaces[0]!.path);
 			}
 
-			// Refresh sessions for all known workspaces so sidebar multi-workspace tree is live.
 			await Promise.all(get().workspaces.map((w) => get().refreshSessions(w.path)));
 			return true;
 		} catch (err) {
@@ -297,6 +323,10 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 			branchesByWorkspace: {},
 			sessionsByWorkspace: {},
 			modelsByWorkspace: {},
+			globalModels: [],
+			defaultModelConfig: null,
+			globalCommands: [],
+			commandsBySession: {},
 			skillsCountByWorkspace: {},
 			activityLog: [],
 			errorKind: null,
@@ -320,6 +350,25 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 			set({ workspaces: [...merged.values()] });
 		} catch {
 			// Best-effort refresh.
+		}
+	},
+
+	async refreshConfigDefaults() {
+		const conn = get().conn;
+		if (!conn) return;
+		try {
+			const ov = await conn.request("config.overview", {});
+			if (get().conn !== conn) return;
+			const lvl = ov.settings.defaultThinkingLevel;
+			set({
+				defaultModelConfig: {
+					provider: ov.settings.defaultProvider,
+					model: ov.settings.defaultModel,
+					thinkingLevel: lvl && VALID_THINKING.has(lvl) ? (lvl as ThinkingLevel) : undefined,
+				},
+			});
+		} catch {
+			// Best-effort defaults fetch.
 		}
 	},
 
@@ -357,6 +406,7 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 							...s.skillsCountByWorkspace,
 							[opened.path]: res.skills.length,
 						},
+						globalCommands: res.commands.length > 0 ? res.commands : s.globalCommands,
 					}));
 				})
 				.catch(() => {});
@@ -397,17 +447,41 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 		}
 	},
 
-	async refreshModels(workspacePath) {
+	async refreshModels(workspacePath, sessionId) {
 		const conn = get().conn;
 		if (!conn) return;
 		try {
-			const res = await conn.request("models.list", { workspaceId: workspacePath });
+			const args = sessionId
+				? ({ workspaceId: workspacePath ?? "", sessionId } as unknown as { workspaceId: string })
+				: { workspaceId: workspacePath ?? "" };
+			const res = await conn.request("models.list", args);
 			if (get().conn !== conn) return;
 			set((s) => ({
-				modelsByWorkspace: { ...s.modelsByWorkspace, [workspacePath]: res.models },
+				globalModels: res.models.length > 0 ? res.models : s.globalModels,
+				...(workspacePath
+					? { modelsByWorkspace: { ...s.modelsByWorkspace, [workspacePath]: res.models } }
+					: {}),
 			}));
 		} catch {
 			// Best-effort catalog fetch.
+		}
+	},
+
+	async refreshCommands(sessionId) {
+		const conn = get().conn;
+		if (!conn || !sessionId) return;
+		try {
+			const res = await conn.request(
+				"commands.list",
+				{ sessionId } as unknown as { workspaceId: string },
+			);
+			if (get().conn !== conn) return;
+			set((s) => ({
+				commandsBySession: { ...s.commandsBySession, [sessionId]: res.commands },
+				globalCommands: res.commands.length > 0 ? res.commands : s.globalCommands,
+			}));
+		} catch {
+			// Session may not be open yet; keep fallback globalCommands.
 		}
 	},
 
@@ -429,7 +503,6 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 		if (!conn) return;
 		try {
 			await conn.request("session.rename", { sessionId, name });
-			// On-disk rename does not always emit session.renamed; refresh affected workspace list.
 			for (const [ws, list] of Object.entries(get().sessionsByWorkspace)) {
 				if (list.some((item) => item.sessionId === sessionId)) {
 					void get().refreshSessions(ws);
@@ -440,6 +513,33 @@ export const useDaemonStore = create<DaemonState>((set, get) => ({
 			}
 		} catch (err) {
 			set({ errorKind: "connect", error: err instanceof Error ? err.message : String(err) });
+		}
+	},
+
+	async deleteSession(sessionId) {
+		const conn = get().conn;
+		if (!conn) return false;
+		try {
+			const res = await conn.request("session.delete", { sessionId });
+			// Close matching tab & detach if active.
+			useTabsStore.getState().closeTab(`session:${sessionId}`);
+			if (useSessionStore.getState().activeSessionId === sessionId) {
+				await useSessionStore.getState().detachCurrent(null);
+			}
+			set((s) => {
+				const nextMap: Record<string, SessionListItem[]> = {};
+				for (const [ws, list] of Object.entries(s.sessionsByWorkspace)) {
+					nextMap[ws] = list.filter((item) => item.sessionId !== sessionId);
+				}
+				return { sessionsByWorkspace: nextMap };
+			});
+			if (res.workspaceId) {
+				void get().refreshSessions(res.workspaceId);
+			}
+			return res.deleted;
+		} catch (err) {
+			set({ errorKind: "connect", error: err instanceof Error ? err.message : String(err) });
+			return false;
 		}
 	},
 

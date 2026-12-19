@@ -439,6 +439,12 @@ export interface CommandMap {
 		args: { sessionId: SessionId; name: string };
 		result: Record<string, never>;
 	};
+	/** Permanently delete a session (disposes in-memory session and removes its
+	 *  JSONL file inside agentDir/sessions when present). */
+	"session.delete": {
+		args: { sessionId: SessionId };
+		result: { deleted: boolean; workspaceId?: WorkspaceId };
+	};
 	"session.exportHtml": {
 		args: { sessionId: SessionId; outputPath?: string };
 		result: { path: string };

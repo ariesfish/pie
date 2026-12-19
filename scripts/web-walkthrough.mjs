@@ -319,14 +319,18 @@ try {
 		await page.keyboard.press("1"); // Back to Obsidian default
 		pass("All 5 WCAG AA themes switch cleanly and persist across reload");
 
-		// 2. Multi-workspace tabs + strict session isolation
+		// 2. Collapsible workspace toggle + Multi-workspace tabs + strict session isolation
+		await page.getByTestId("workspace-toggle-alpha-repo").click();
+		await page.getByTestId(`session-row-${seedAlphaId}`).waitFor({ state: "hidden", timeout: 5_000 });
+		await page.getByTestId("workspace-toggle-alpha-repo").click();
+		await page.getByTestId(`session-row-${seedAlphaId}`).waitFor({ state: "visible", timeout: 5_000 });
+
 		await page.getByTestId("add-workspace-btn").click();
 		await page.getByTestId("add-workspace-input").fill(wsBeta);
 		await page.getByTestId("add-workspace-submit").click();
 		await page.getByTestId("workspace-group-beta-repo").waitFor({ timeout: 5_000 });
 		await page.getByTestId("new-session-beta-repo").click();
-		await page.getByTestId("cockpit-view").waitFor({ timeout: 10_000 });
-		assert((await page.getByTestId("user-message").count()) === 0, "fresh beta session should have 0 messages");
+		await page.getByTestId("launchpad-view").waitFor({ timeout: 10_000 });
 
 		// Open seeded alpha session -> verify cross-workspace badges & Cockpit elements
 		await page.getByTestId(`session-row-${seedAlphaId}`).click();
@@ -337,6 +341,16 @@ try {
 		await page.locator('[data-testid="tool-card-read"] button').click();
 		await new Promise((r) => setTimeout(r, 200));
 		assert((await page.locator(".tab-ws-badge").count()) >= 2, "cross-workspace tab badges missing");
+
+		// Verify slash command autocomplete menu & host-intercepted /model
+		await page.getByTestId("dock-input").fill("/mod");
+		await page.getByTestId("slash-command-menu").waitFor({ timeout: 5_000 });
+		await page.getByTestId("slash-item-model").waitFor({ timeout: 5_000 });
+		await page.getByTestId("dock-input").fill("/model");
+		await page.keyboard.press("Escape");
+		await page.keyboard.press("Enter");
+		await page.getByTestId("status-notice").waitFor({ timeout: 5_000 });
+		await page.locator('[data-testid="status-notice"] button').click();
 		await page.screenshot({ path: join(SHOTS, "03-cockpit-obsidian.png") });
 
 		// Capture Precision Light & Carbon Emerald Cockpit shots for visual sign-off
@@ -491,6 +505,19 @@ try {
 		await page.keyboard.press("Control+Alt+Shift+Escape");
 		await page.getByTestId("web-sidebar").waitFor({ timeout: 8_000 });
 		pass("Ctrl+Alt+Shift+Escape restored Coding cockpit");
+
+		// Delete forked session via sidebar menu (two-step confirm) and verify removal
+		const sessRowsBefore = await page.locator(".sess-row").count();
+		const firstMenuBtn = page.locator('[data-testid^="session-menu-"]').first();
+		await firstMenuBtn.click({ force: true });
+		await page.getByTestId("session-delete-action").click();
+		await page.getByTestId("session-delete-action").click();
+		await page.waitForFunction(
+			(prev) => document.querySelectorAll(".sess-row").length < prev,
+			sessRowsBefore,
+			{ timeout: 8_000 },
+		);
+		pass("Session delete via sidebar menu removed session from daemon and UI");
 
 		assert(pageErrors.length === 0, `Uncaught page errors: ${pageErrors.join("; ")}`);
 		pass("Zero uncaught browser page errors");

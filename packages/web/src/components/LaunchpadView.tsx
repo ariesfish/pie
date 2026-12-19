@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GitBranch, Sparkles } from "lucide-react";
 import type { ModelRef, ThinkingLevel } from "@pie/protocol";
 
+import { mergeSlashCommands, type ParsedSlashInput } from "../lib/slash-commands";
 import { useDaemonStore } from "../stores/daemon-store";
 import { CommandDock } from "./CommandDock";
 
@@ -14,24 +15,50 @@ export interface LaunchpadViewProps {
 		images: Array<{ data: string; mimeType: string }>,
 		opts?: { model?: ModelRef; thinkingLevel?: ThinkingLevel },
 	) => Promise<void>;
+	onSlashCommand?: (parsed: ParsedSlashInput) => boolean | Promise<boolean>;
 }
 
 export function LaunchpadView({
 	workspaceId,
 	workspaceName,
 	onLaunchPrompt,
+	onSlashCommand,
 }: LaunchpadViewProps) {
 	const { t } = useTranslation();
 	const branchesByWorkspace = useDaemonStore((s) => s.branchesByWorkspace);
 	const modelsByWorkspace = useDaemonStore((s) => s.modelsByWorkspace);
+	const globalModels = useDaemonStore((s) => s.globalModels);
+	const defaultModelConfig = useDaemonStore((s) => s.defaultModelConfig);
+	const globalCommands = useDaemonStore((s) => s.globalCommands);
 	const skillsCountByWorkspace = useDaemonStore((s) => s.skillsCountByWorkspace);
-	const [selectedModel, setSelectedModel] = useState<ModelRef | null>(null);
-	const [thinking, setThinking] = useState<ThinkingLevel>("medium");
+
+	const [pickedModel, setPickedModel] = useState<ModelRef | null>(null);
+	const [pickedThinking, setPickedThinking] = useState<ThinkingLevel | null>(null);
 	const [launching, setLaunching] = useState(false);
 
 	const branch = workspaceId ? branchesByWorkspace[workspaceId] ?? null : null;
-	const models = workspaceId ? modelsByWorkspace[workspaceId] ?? [] : [];
+	const wsModels = workspaceId ? modelsByWorkspace[workspaceId] : undefined;
+	const models = wsModels && wsModels.length > 0 ? wsModels : globalModels;
 	const skillsCount = workspaceId ? skillsCountByWorkspace[workspaceId] ?? 0 : 0;
+
+	const defaultModel = useMemo<ModelRef | null>(() => {
+		if (!defaultModelConfig?.provider || !defaultModelConfig?.model) return null;
+		const matched = models.find(
+			(m) => m.provider === defaultModelConfig.provider && m.id === defaultModelConfig.model,
+		);
+		return matched ?? { provider: defaultModelConfig.provider, id: defaultModelConfig.model };
+	}, [defaultModelConfig, models]);
+
+	const selectedModel = pickedModel ?? defaultModel;
+	const thinking: ThinkingLevel =
+		pickedThinking ?? defaultModelConfig?.thinkingLevel ?? "medium";
+
+	useEffect(() => {
+		// Clear manual override only if workspace switches while empty.
+		setPickedModel(null);
+	}, [workspaceId]);
+
+	const slashCommands = useMemo(() => mergeSlashCommands(globalCommands), [globalCommands]);
 
 	const cards = [
 		{
@@ -78,6 +105,30 @@ export function LaunchpadView({
 		} finally {
 			setLaunching(false);
 		}
+	};
+
+	const handleLaunchSlash = async (parsed: ParsedSlashInput): Promise<boolean> => {
+		if (parsed.name === "model" && parsed.arg) {
+			const q = parsed.arg.toLowerCase();
+			const match = models.find(
+				(m) =>
+					`${m.provider}/${m.id}`.toLowerCase().includes(q) ||
+					(m.name ?? "").toLowerCase().includes(q),
+			);
+			if (match) {
+				setPickedModel(match);
+				return true;
+			}
+		}
+		if (parsed.name === "thinking" && parsed.arg) {
+			const lvl = parsed.arg.toLowerCase() as ThinkingLevel;
+			if (["off", "minimal", "low", "medium", "high", "xhigh"].includes(lvl)) {
+				setPickedThinking(lvl);
+				return true;
+			}
+		}
+		if (onSlashCommand) return onSlashCommand(parsed);
+		return false;
 	};
 
 	return (
@@ -142,9 +193,11 @@ export function LaunchpadView({
 				currentModel={selectedModel}
 				thinkingLevel={thinking}
 				contextUsage={null}
+				slashCommands={slashCommands}
 				onSend={(msg, imgs) => runLaunch(msg, imgs)}
-				onSelectModel={(m) => setSelectedModel(m)}
-				onSelectThinking={(lvl) => setThinking(lvl)}
+				onSlashCommand={handleLaunchSlash}
+				onSelectModel={(m) => setPickedModel(m)}
+				onSelectThinking={(lvl) => setPickedThinking(lvl)}
 			/>
 		</div>
 	);

@@ -2760,3 +2760,163 @@ select:focus-visible {
   color: var(--ok);
   font-size: 12.5px;
 }
+
+/* =========================================================================
+   UX Polish: Collapsible Workspaces, Slash Menu, Live Thinking Telemetry
+   ========================================================================= */
+
+.ws-count {
+  font-size: 12px;
+  color: var(--fg3);
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+
+.ws-new-btn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--s0);
+  color: var(--fg2);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ws-new-btn:hover {
+  border-color: var(--accent-ring);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+.menu-item.danger {
+  color: var(--bad);
+}
+
+.menu-item.danger:hover {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+/* Live thinking / streaming activity indicator */
+.live-activity-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--s1);
+  border: 1px solid var(--accent-ring);
+  color: var(--fg);
+  font-size: 12.5px;
+}
+
+.live-activity-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+@keyframes pie-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.86); }
+}
+
+.live-pulse {
+  animation: pie-pulse 1.2s ease-in-out infinite;
+}
+
+.status-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--s1);
+  border: 1px solid var(--border-strong);
+  color: var(--fg2);
+  font-size: 12.5px;
+}
+
+/* Slash command autocomplete popover above Command-Dock */
+.dock-anchor {
+  position: relative;
+  max-width: 740px;
+  margin: 0 auto;
+}
+
+.slash-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 45;
+  max-height: 280px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--s1);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-float);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.slash-row {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--fg2);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.slash-row:hover,
+.slash-row.selected {
+  background: var(--s2);
+  border-color: var(--border-strong);
+  color: var(--fg);
+}
+
+.slash-row-left {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.slash-cmd-name {
+  font-weight: 600;
+  color: var(--accent-ink);
+  flex-shrink: 0;
+}
+
+.slash-cmd-arg {
+  color: var(--fg3);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.slash-cmd-desc {
+  color: var(--fg2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

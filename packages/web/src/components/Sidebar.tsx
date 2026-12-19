@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderPlus, MoreHorizontal, Plus, Search } from "lucide-react";
+import {
+	ChevronDown,
+	ChevronRight,
+	FolderPlus,
+	MessageSquarePlus,
+	MoreHorizontal,
+	Search,
+	Trash2,
+} from "lucide-react";
 import type { SessionListItem } from "@pie/protocol";
 
 import { isEditableElement } from "../lib/dom";
@@ -18,6 +26,7 @@ interface ContextMenuState {
 	x: number;
 	y: number;
 	session: SessionListItem;
+	confirmDelete: boolean;
 }
 
 export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: SidebarProps) {
@@ -28,12 +37,14 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 	const piVersion = useDaemonStore((s) => s.piVersion);
 	const selectWorkspace = useDaemonStore((s) => s.selectWorkspace);
 	const renameSession = useDaemonStore((s) => s.renameSession);
+	const deleteSession = useDaemonStore((s) => s.deleteSession);
 
 	const activeSessionId = useSessionStore((s) => s.activeSessionId);
 	const sessionStatuses = useSessionStore((s) => s.sessionStatuses);
 	const activeTabId = useTabsStore((s) => s.activeTabId);
 
 	const [query, setQuery] = useState("");
+	const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Record<string, boolean>>({});
 	const [addingWorkspace, setAddingWorkspace] = useState(false);
 	const [newWorkspacePath, setNewWorkspacePath] = useState("");
 	const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -84,8 +95,9 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 	const openMenuAt = (x: number, y: number, session: SessionListItem) => {
 		setContextMenu({
 			x: Math.min(x, window.innerWidth - 200),
-			y: Math.min(y, window.innerHeight - 100),
+			y: Math.min(y, window.innerHeight - 140),
 			session,
+			confirmDelete: false,
 		});
 	};
 
@@ -107,6 +119,16 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 		const trimmed = renameDraft.trim();
 		setRenamingId(null);
 		await renameSession(sessionId, trimmed);
+	};
+
+	const toggleWorkspaceCollapse = (wsPath: string) => {
+		setCollapsedWorkspaces((prev) => ({
+			...prev,
+			[wsPath]: !prev[wsPath],
+		}));
+		if (wsPath !== activeWorkspaceId) {
+			void selectWorkspace(wsPath);
+		}
 	};
 
 	const needle = query.trim().toLowerCase();
@@ -186,6 +208,8 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 									return label.includes(needle) || ws.name.toLowerCase().includes(needle);
 								})
 							: allSessions;
+						// Always keep expanded while filtering by search query.
+						const isCollapsed = !needle && Boolean(collapsedWorkspaces[ws.path]);
 
 						return (
 							<div key={ws.path} className="ws-group" data-testid={`workspace-group-${ws.name}`}>
@@ -193,27 +217,39 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 									<button
 										type="button"
 										className="ws-row-btn"
-										aria-current={isActiveWs ? "page" : undefined}
-										onClick={() => void selectWorkspace(ws.path)}
+										aria-expanded={!isCollapsed}
+										aria-label={t("sidebar.toggleWorkspace", { name: ws.name })}
+										data-testid={`workspace-toggle-${ws.name}`}
+										onClick={() => toggleWorkspaceCollapse(ws.path)}
 										title={ws.path}
 									>
+										{isCollapsed ? (
+											<ChevronRight size={13} strokeWidth={1.8} />
+										) : (
+											<ChevronDown size={13} strokeWidth={1.8} />
+										)}
 										<span className="ws-icon mono">{ws.name.slice(0, 1).toUpperCase()}</span>
 										<span className="ws-row-name">{ws.name}</span>
+										<span className="ws-count mono">{allSessions.length}</span>
 									</button>
 									<button
 										type="button"
-										className="icon-btn"
+										className="ws-new-btn"
 										aria-label={`${t("sidebar.newSession")} (${ws.name})`}
-										title={t("sidebar.newSession")}
+										title={`${t("sidebar.newSession")} (${ws.name})`}
 										data-testid={`new-session-${ws.name}`}
-										onClick={() => onNewSession(ws.path, ws.name)}
+										onClick={() => {
+											setCollapsedWorkspaces((prev) => ({ ...prev, [ws.path]: false }));
+											onNewSession(ws.path, ws.name);
+										}}
 									>
-										<Plus size={14} strokeWidth={1.7} />
+										<MessageSquarePlus size={12} strokeWidth={1.8} />
+										<span>{t("sidebar.newSession")}</span>
 									</button>
 								</div>
 
-								{filtered.length === 0 ? (
-									<div className="side-empty" style={{ paddingLeft: 14 }}>
+								{isCollapsed ? null : filtered.length === 0 ? (
+									<div className="side-empty" style={{ paddingLeft: 18 }}>
 										{t("sidebar.noSessions")}
 									</div>
 								) : (
@@ -221,7 +257,6 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 										const isActive =
 											item.sessionId === activeSessionId &&
 											activeTabId === `session:${item.sessionId}`;
-										// Daemon sets `item.pending` for active streaming runs.
 										const dotStatus =
 											sessionStatuses[item.sessionId] ?? (item.pending ? "running" : "idle");
 										const dotClass =
@@ -280,6 +315,7 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 													type="button"
 													className="sess-menu-btn"
 													aria-label={t("sidebar.sessionActions", { title })}
+													data-testid={`session-menu-${item.sessionId}`}
 													onClick={(e) => {
 														e.stopPropagation();
 														const rect = e.currentTarget.getBoundingClientRect();
@@ -303,6 +339,7 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 					className="context-menu"
 					style={{ left: contextMenu.x, top: contextMenu.y }}
 					role="menu"
+					data-testid="session-context-menu"
 					onMouseDown={(e) => e.stopPropagation()}
 				>
 					<button
@@ -324,6 +361,31 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 						}}
 					>
 						<span>{t("sidebar.clearSessionName")}</span>
+					</button>
+					<div className="menu-divider" role="separator" />
+					<button
+						type="button"
+						role="menuitem"
+						className="menu-item danger"
+						data-testid="session-delete-action"
+						onClick={() => {
+							if (!contextMenu.confirmDelete) {
+								setContextMenu({ ...contextMenu, confirmDelete: true });
+								return;
+							}
+							const id = contextMenu.session.sessionId;
+							setContextMenu(null);
+							void deleteSession(id);
+						}}
+					>
+						<span className="menu-item-left">
+							<Trash2 size={13} />
+							<span>
+								{contextMenu.confirmDelete
+									? t("sidebar.confirmDeleteSession")
+									: t("sidebar.deleteSession")}
+							</span>
+						</span>
 					</button>
 				</div>
 			) : null}

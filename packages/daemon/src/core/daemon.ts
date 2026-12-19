@@ -3,9 +3,9 @@
  * and workspaces. The WS layer (server/) owns transport concerns.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { SessionListItem, WorkspaceInfo } from "@pie/protocol";
 import { HostSession, HostSessionError, type HostSessionOptions } from "./host-session.js";
@@ -180,6 +180,56 @@ export class SessionRegistry {
 		if (!info) return false;
 		SessionManager.open(info.path, dirname(info.path), info.cwd).appendSessionInfo(name);
 		return true;
+	}
+
+	/**
+	 * Permanently delete a session: dispose any live in-memory instance and
+	 * unlink its JSONL file (strictly confined to `<agentDir>/sessions`).
+	 */
+	async deleteSession(sessionId: string): Promise<{ deleted: boolean; workspaceId?: string }> {
+		const sessionsDir = join(this.deps.agentDir ?? homedir(), "sessions");
+		const host = this.sessions.get(sessionId);
+		let filePath = host?.sessionFile;
+		let workspaceId = host?.cwd;
+		let deleted = false;
+
+		if (host) {
+			try {
+				if (host.session.isStreaming) await host.abort();
+			} catch {
+				// Best-effort abort before dispose.
+			}
+			host.dispose();
+			this.sessions.delete(sessionId);
+			deleted = true;
+		}
+
+		if (!filePath && existsSync(sessionsDir)) {
+			const infos = await SessionManager.listAll(sessionsDir);
+			const info = infos.find((i) => i.id === sessionId);
+			if (info) {
+				filePath = info.path;
+				workspaceId = workspaceId ?? info.cwd;
+			}
+		}
+
+		if (filePath && existsSync(filePath) && existsSync(sessionsDir)) {
+			const rootReal = realpathSync(sessionsDir);
+			const targetReal = realpathSync(filePath);
+			const rel = relative(rootReal, targetReal);
+			const withinRoot =
+				rel !== "" &&
+				!rel.startsWith("..") &&
+				!rel.startsWith(sep) &&
+				!rel.includes(`..${sep}`) &&
+				targetReal.endsWith(".jsonl");
+			if (withinRoot) {
+				unlinkSync(targetReal);
+				deleted = true;
+			}
+		}
+
+		return { deleted, workspaceId };
 	}
 
 	/**

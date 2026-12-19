@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, ShieldAlert, Terminal } from "lucide-react";
+import { ChevronDown, ChevronRight, ShieldAlert, Terminal, X } from "lucide-react";
 import {
 	isMessageEntry,
 	type AssistantMessage,
@@ -14,9 +14,14 @@ import {
 } from "@pie/protocol";
 
 import { renderMarkdown } from "../lib/markdown";
+import { mergeSlashCommands, type ParsedSlashInput } from "../lib/slash-commands";
 import { useDaemonStore } from "../stores/daemon-store";
-import { useSessionStore, type LiveToolState } from "../stores/session-store";
+import { useSessionStore, type LivePhase, type LiveToolState } from "../stores/session-store";
 import { CommandDock } from "./CommandDock";
+
+export interface CockpitViewProps {
+	onSlashCommand?: (parsed: ParsedSlashInput) => boolean | Promise<boolean>;
+}
 
 function extractUserText(msg: UserMessage): {
 	text: string;
@@ -91,7 +96,17 @@ function MarkdownBlock({ text }: { text: string }) {
 	);
 }
 
-function ReasoningBlock({ text, streaming }: { text: string; streaming?: boolean }) {
+function ReasoningBlock({
+	text,
+	streaming,
+	meta,
+	encrypted,
+}: {
+	text: string;
+	streaming?: boolean;
+	meta?: string;
+	encrypted?: boolean;
+}) {
 	const { t } = useTranslation();
 	const [open, setOpen] = useState(Boolean(streaming));
 
@@ -105,8 +120,55 @@ function ReasoningBlock({ text, streaming }: { text: string; streaming?: boolean
 			>
 				{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
 				<span>{streaming ? t("cockpit.reasoningStreaming") : t("cockpit.reasoning")}</span>
+				{meta ? <span className="chip neutral mono">{meta}</span> : null}
 			</button>
-			{open ? <div className="thought-body">{text}</div> : null}
+			{open ? (
+				<div className="thought-body">
+					{text || (encrypted ? t("cockpit.reasoningEncrypted") : "")}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+function LiveActivityIndicator({
+	phase,
+	startedAt,
+	modelLabel,
+}: {
+	phase: LivePhase;
+	startedAt: number | null;
+	modelLabel: string | null;
+}) {
+	const { t } = useTranslation();
+	const [now, setNow] = useState(() => Date.now());
+
+	useEffect(() => {
+		if (!startedAt) return;
+		const timer = window.setInterval(() => setNow(Date.now()), 200);
+		return () => window.clearInterval(timer);
+	}, [startedAt]);
+
+	const elapsedSec = startedAt ? Math.max(0, (now - startedAt) / 1000).toFixed(1) : "0.0";
+	const label =
+		phase === "submitting"
+			? t("cockpit.phaseSubmitting")
+			: phase === "tool"
+				? t("cockpit.phaseTool")
+				: phase === "responding"
+					? t("cockpit.phaseResponding")
+					: t("cockpit.phaseThinking");
+
+	return (
+		<div className="live-activity-card" role="status" data-testid="live-activity-indicator">
+			<span className="live-activity-left">
+				<span className="pulse-dot live-pulse" aria-hidden="true" />
+				<span>{label}</span>
+				{modelLabel ? <span className="chip neutral mono">{modelLabel}</span> : null}
+			</span>
+			<span className="mono" style={{ color: "var(--fg3)" }}>
+				{elapsedSec}s
+			</span>
 		</div>
 	);
 }
@@ -201,8 +263,15 @@ function ToolCard({
 								))}
 								{nestedList.map((raw, i) => {
 									const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-									const name = typeof item.toolName === "string" ? item.toolName : typeof item.name === "string" ? item.name : `call #${i + 1}`;
-									const subArgs = (item.args && typeof item.args === "object" ? item.args : undefined) as Record<string, unknown> | undefined;
+									const name =
+										typeof item.toolName === "string"
+											? item.toolName
+											: typeof item.name === "string"
+												? item.name
+												: `call #${i + 1}`;
+									const subArgs = (
+										item.args && typeof item.args === "object" ? item.args : undefined
+									) as Record<string, unknown> | undefined;
 									return (
 										<div key={`nested-${i}`} className="tool-nested-item">
 											<div className="tool-nested-head">
@@ -387,17 +456,25 @@ function ExtDialogCard({
 	);
 }
 
-export function CockpitView() {
+export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 	const { t } = useTranslation();
 	const conn = useDaemonStore((s) => s.conn);
 	const modelsByWorkspace = useDaemonStore((s) => s.modelsByWorkspace);
+	const globalModels = useDaemonStore((s) => s.globalModels);
+	const commandsBySession = useDaemonStore((s) => s.commandsBySession);
+	const globalCommands = useDaemonStore((s) => s.globalCommands);
 
+	const activeSessionId = useSessionStore((s) => s.activeSessionId);
 	const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
 	const loading = useSessionStore((s) => s.loading);
 	const entries = useSessionStore((s) => s.entries);
 	const hasMoreEntries = useSessionStore((s) => s.hasMoreEntries);
 	const isStreaming = useSessionStore((s) => s.isStreaming);
 	const isCompacting = useSessionStore((s) => s.isCompacting);
+	const livePhase = useSessionStore((s) => s.livePhase);
+	const streamStartedAt = useSessionStore((s) => s.streamStartedAt);
+	const pendingUserMessage = useSessionStore((s) => s.pendingUserMessage);
+	const liveAssistantFallback = useSessionStore((s) => s.liveAssistantFallback);
 	const retryInfo = useSessionStore((s) => s.retryInfo);
 	const model = useSessionStore((s) => s.model);
 	const thinkingLevel = useSessionStore((s) => s.thinkingLevel);
@@ -409,6 +486,7 @@ export function CockpitView() {
 	const permissions = useSessionStore((s) => s.permissions);
 	const extDialog = useSessionStore((s) => s.extDialog);
 	const sessionError = useSessionStore((s) => s.sessionError);
+	const statusNotice = useSessionStore((s) => s.statusNotice);
 
 	const sendPrompt = useSessionStore((s) => s.sendPrompt);
 	const sendSteer = useSessionStore((s) => s.sendSteer);
@@ -421,11 +499,16 @@ export function CockpitView() {
 	const respondAllPermissions = useSessionStore((s) => s.respondAllPermissions);
 	const respondExtDialog = useSessionStore((s) => s.respondExtDialog);
 	const loadOlderEntries = useSessionStore((s) => s.loadOlderEntries);
+	const setStatusNotice = useSessionStore((s) => s.setStatusNotice);
 
 	const scrollRef = useRef<HTMLDivElement | null>(null);
-	const models = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] ?? [] : [];
+	const wsModels = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] : undefined;
+	const models = wsModels && wsModels.length > 0 ? wsModels : globalModels;
 
-	// Index toolResult messages by toolCallId so each toolCall renders its resolved output inline.
+	const remoteCommands =
+		(activeSessionId ? commandsBySession[activeSessionId] : undefined) ?? globalCommands;
+	const slashCommands = useMemo(() => mergeSlashCommands(remoteCommands), [remoteCommands]);
+
 	const toolResultsByCallId = useMemo(() => {
 		const map = new Map<string, ToolResultMessage>();
 		for (const entry of entries) {
@@ -437,7 +520,6 @@ export function CockpitView() {
 		return map;
 	}, [entries]);
 
-	// Track which toolCallIds were already rendered inside committed assistant messages.
 	const committedToolCallIds = useMemo(() => {
 		const ids = new Set<string>();
 		for (const entry of entries) {
@@ -466,18 +548,50 @@ export function CockpitView() {
 		return { liveTopLevelTools: topLevel, liveChildrenByParent: children };
 	}, [activeTools, committedToolCallIds]);
 
-	// Auto-scroll to bottom when new entries, streaming deltas, or permission cards arrive.
 	useEffect(() => {
 		const el = scrollRef.current;
 		if (!el) return;
 		el.scrollTop = el.scrollHeight;
-	}, [entries.length, streamingText.length, permissions.length, liveTopLevelTools.length]);
+	}, [
+		entries.length,
+		pendingUserMessage,
+		liveAssistantFallback,
+		streamingText.length,
+		streamingThinking.length,
+		permissions.length,
+		liveTopLevelTools.length,
+		isStreaming,
+	]);
 
-	const renderAssistantBlocks = (entryId: string, blocks: ContentBlock[]) =>
+	const renderAssistantBlocks = (
+		entryId: string,
+		blocks: ContentBlock[],
+		msgMeta?: { durationMs?: number; reasoningTokens?: number },
+	) =>
 		blocks.map((block, idx) => {
 			const key = `${entryId}-${idx}`;
-			if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking) {
-				return <ReasoningBlock key={key} text={block.thinking} />;
+			if (block.type === "thinking") {
+				const text = typeof block.thinking === "string" ? block.thinking : "";
+				const hasSignature =
+					typeof (block as { thinkingSignature?: unknown }).thinkingSignature === "string" &&
+					Boolean((block as { thinkingSignature?: string }).thinkingSignature);
+				const redacted = Boolean((block as { redacted?: boolean }).redacted);
+				if (!text && !hasSignature && !redacted) return null;
+				const metaParts: string[] = [];
+				if (typeof msgMeta?.durationMs === "number" && msgMeta.durationMs > 0) {
+					metaParts.push(`${(msgMeta.durationMs / 1000).toFixed(1)}s`);
+				}
+				if (typeof msgMeta?.reasoningTokens === "number" && msgMeta.reasoningTokens > 0) {
+					metaParts.push(`${msgMeta.reasoningTokens} tok`);
+				}
+				return (
+					<ReasoningBlock
+						key={key}
+						text={text}
+						encrypted={!text && (hasSignature || redacted)}
+						meta={metaParts.length > 0 ? metaParts.join(" · ") : undefined}
+					/>
+				);
 			}
 			if (block.type === "text" && typeof block.text === "string" && block.text) {
 				return <MarkdownBlock key={key} text={block.text} />;
@@ -513,8 +627,12 @@ export function CockpitView() {
 		});
 
 	const visibleMessageEntries = entries.filter(
-		(e): e is MessageEntry => isMessageEntry(e) && e.message.role !== "toolResult",
+		(e): e is MessageEntry =>
+			isMessageEntry(e) &&
+			(e.message.role === "user" || e.message.role === "assistant"),
 	);
+
+	const modelLabel = model ? model.name || `${model.provider}/${model.id}` : null;
 
 	return (
 		<div className="cockpit-wrap" data-testid="cockpit-view">
@@ -537,8 +655,11 @@ export function CockpitView() {
 
 					{!loading &&
 					visibleMessageEntries.length === 0 &&
+					!pendingUserMessage &&
+					!liveAssistantFallback &&
 					!streamingText &&
 					!streamingThinking &&
+					!isStreaming &&
 					liveTopLevelTools.length === 0 &&
 					permissions.length === 0 ? (
 						<div className="stream-empty">{t("cockpit.emptySession")}</div>
@@ -567,16 +688,28 @@ export function CockpitView() {
 						}
 
 						if (entry.message.role === "assistant") {
-							const msg = entry.message as AssistantMessage;
+							const msg = entry.message as AssistantMessage & {
+								durationMs?: number;
+								usage?: { reasoning?: number };
+							};
 							return (
 								<div key={entry.id} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-									{renderAssistantBlocks(entry.id, msg.content ?? [])}
+									{renderAssistantBlocks(entry.id, msg.content ?? [], {
+										durationMs: msg.durationMs,
+										reasoningTokens: msg.usage?.reasoning,
+									})}
 								</div>
 							);
 						}
 
 						return null;
 					})}
+
+					{pendingUserMessage ? (
+						<div className="user-msg" data-testid="user-message-pending">
+							{pendingUserMessage}
+						</div>
+					) : null}
 
 					{streamingThinking ? (
 						<ReasoningBlock text={streamingThinking} streaming />
@@ -600,10 +733,23 @@ export function CockpitView() {
 							<MarkdownBlock text={streamingText} />
 							<span className="stream-caret" aria-hidden="true" />
 						</div>
-					) : isStreaming && liveTopLevelTools.length === 0 && !streamingThinking ? (
-						<div className="assistant-msg">
-							<span className="stream-caret" aria-hidden="true" />
+					) : null}
+
+					{liveAssistantFallback && !streamingText ? (
+						<div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+							{renderAssistantBlocks(
+								"live-fallback",
+								liveAssistantFallback.content ?? [],
+							)}
 						</div>
+					) : null}
+
+					{isStreaming ? (
+						<LiveActivityIndicator
+							phase={livePhase}
+							startedAt={streamStartedAt}
+							modelLabel={modelLabel}
+						/>
 					) : null}
 
 					{isCompacting ? (
@@ -662,6 +808,20 @@ export function CockpitView() {
 						/>
 					) : null}
 
+					{statusNotice ? (
+						<div className="status-notice" role="status" data-testid="status-notice">
+							<span>{statusNotice}</span>
+							<button
+								type="button"
+								className="tab-close"
+								aria-label={t("common.dismiss")}
+								onClick={() => setStatusNotice(null)}
+							>
+								<X size={13} />
+							</button>
+						</div>
+					) : null}
+
 					{sessionError ? (
 						<div className="error-inline" role="alert">
 							{sessionError}
@@ -678,6 +838,8 @@ export function CockpitView() {
 				thinkingLevel={thinkingLevel}
 				contextUsage={contextUsage}
 				queues={queues}
+				slashCommands={slashCommands}
+				onSlashCommand={onSlashCommand}
 				onSend={async (msg, imgs) => {
 					if (conn) await sendPrompt(conn, msg, imgs);
 				}}

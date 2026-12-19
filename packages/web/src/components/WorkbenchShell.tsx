@@ -13,11 +13,13 @@ import {
 import { DesktopLayoutRenderer } from "../layout/DesktopLayoutRenderer";
 import { isEscapeShortcutEvent } from "../layout/mod-bridge";
 import { isEditableElement } from "../lib/dom";
+import type { ParsedSlashInput } from "../lib/slash-commands";
 import { subscribeDaemonEvents, useDaemonStore } from "../stores/daemon-store";
 import { useLayoutStore } from "../stores/layout-store";
 import { useSessionStore } from "../stores/session-store";
 import { useShellUiStore } from "../stores/shell-ui-store";
 import { useTabsStore, type TabItem } from "../stores/tabs-store";
+import { isThemeId } from "../styles/themes";
 import { ChangesView } from "./ChangesView";
 import { CockpitView } from "./CockpitView";
 import { CommandPalette } from "./CommandPalette";
@@ -64,6 +66,9 @@ export function WorkbenchShell() {
 	const activeWorkspaceName = useDaemonStore((s) => s.activeWorkspaceName);
 	const selectWorkspace = useDaemonStore((s) => s.selectWorkspace);
 	const createSession = useDaemonStore((s) => s.createSession);
+	const renameSession = useDaemonStore((s) => s.renameSession);
+	const refreshModels = useDaemonStore((s) => s.refreshModels);
+	const refreshCommands = useDaemonStore((s) => s.refreshCommands);
 	const connect = useDaemonStore((s) => s.connect);
 	const disconnect = useDaemonStore((s) => s.disconnect);
 
@@ -82,7 +87,9 @@ export function WorkbenchShell() {
 	const detachCurrent = useSessionStore((s) => s.detachCurrent);
 	const setModel = useSessionStore((s) => s.setModel);
 	const setThinkingLevel = useSessionStore((s) => s.setThinkingLevel);
+	const clearQueues = useSessionStore((s) => s.clearQueues);
 	const sendPrompt = useSessionStore((s) => s.sendPrompt);
+	const setStatusNotice = useSessionStore((s) => s.setStatusNotice);
 
 	const activeLayoutId = useLayoutStore((s) => s.activeLayoutId);
 	const activeDocument = useLayoutStore((s) => s.activeDocument);
@@ -132,10 +139,16 @@ export function WorkbenchShell() {
 			void selectWorkspace(activeTab.workspaceId);
 		}
 		if (activeTab.kind === "session" && activeTab.sessionId) {
+			const sid = activeTab.sessionId;
+			const ws = activeTab.workspaceId;
 			void attachSession(conn, {
-				sessionId: activeTab.sessionId,
-				workspaceId: activeTab.workspaceId,
+				sessionId: sid,
+				workspaceId: ws,
 				path: activeTab.sessionPath,
+			}).then((ok) => {
+				if (!ok) return;
+				void refreshModels(ws, sid);
+				void refreshCommands(sid);
 			});
 		} else {
 			void detachCurrent(conn);
@@ -147,6 +160,8 @@ export function WorkbenchShell() {
 		activeTab?.sessionId,
 		activeTab?.sessionPath,
 		activeTab?.workspaceId,
+		refreshModels,
+		refreshCommands,
 	]);
 
 	// Global Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+, (Settings),
@@ -216,19 +231,15 @@ export function WorkbenchShell() {
 	);
 
 	const handleNewSession = useCallback(
-		async (workspaceId: string, workspaceName: string) => {
-			if (!conn) return;
-			const created = await createSession(workspaceId);
-			if (!created) return;
-			openSessionTab({
-				workspaceId,
-				workspaceName,
-				sessionId: created.sessionId,
-				sessionPath: created.sessionFile,
-				title: t("common.newTask"),
-			});
+		(workspaceId: string, workspaceName: string) => {
+			if (workspaceId !== activeWorkspaceId) {
+				void selectWorkspace(workspaceId);
+			}
+			// Open a Launchpad tab first instead of creating empty 0-message sessions prematurely;
+			// the real daemon session is created lazily on first prompt / mission card click.
+			openLaunchpadTab(workspaceId, workspaceName);
 		},
-		[conn, createSession, openSessionTab, t],
+		[activeWorkspaceId, selectWorkspace, openLaunchpadTab],
 	);
 
 	const handleLaunchPrompt = useCallback(
@@ -404,8 +415,150 @@ export function WorkbenchShell() {
 		],
 	);
 
+	const openCommandPalette = useCallback(() => {
+		setSettingsOpen(false);
+		setPaletteOpen(true);
+	}, []);
+
+	const openSettings = useCallback(() => {
+		setPaletteOpen(false);
+		setSettingsOpen(true);
+	}, []);
+
+	const handleSlashCommand = useCallback(
+		async (parsed: ParsedSlashInput): Promise<boolean> => {
+			const daemon = useDaemonStore.getState();
+			const session = useSessionStore.getState();
+			const ws = session.activeWorkspaceId ?? daemon.activeWorkspaceId;
+			const wsModels = ws ? daemon.modelsByWorkspace[ws] : undefined;
+			const models = wsModels && wsModels.length > 0 ? wsModels : daemon.globalModels;
+
+			switch (parsed.name) {
+				case "model": {
+					const q = parsed.arg.toLowerCase();
+					if (!q) {
+						const sample = models
+							.slice(0, 6)
+							.map((m) => `${m.provider}/${m.id}`)
+							.join(", ");
+						setStatusNotice(
+							t("cockpit.slashModelList", { count: models.length, sample: sample || "—" }),
+						);
+						return true;
+					}
+					const match = models.find(
+						(m) =>
+							`${m.provider}/${m.id}`.toLowerCase() === q ||
+							m.id.toLowerCase() === q ||
+							`${m.provider}/${m.id}`.toLowerCase().includes(q) ||
+							(m.name ?? "").toLowerCase().includes(q),
+					);
+					if (!match) {
+						const sample = models
+							.slice(0, 5)
+							.map((m) => `${m.provider}/${m.id}`)
+							.join(", ");
+						setStatusNotice(t("cockpit.slashModelNotFound", { query: parsed.arg, sample }));
+						return true;
+					}
+					if (conn && session.activeSessionId) {
+						await setModel(conn, match);
+						setStatusNotice(
+							t("cockpit.slashModelSwitched", { model: `${match.provider}/${match.id}` }),
+						);
+					}
+					return true;
+				}
+				case "thinking": {
+					const lvl = parsed.arg.toLowerCase() as ThinkingLevel;
+					if (!["off", "minimal", "low", "medium", "high", "xhigh"].includes(lvl)) {
+						setStatusNotice(t("cockpit.slashThinkingInvalid"));
+						return true;
+					}
+					if (conn && session.activeSessionId) {
+						await setThinkingLevel(conn, lvl);
+						setStatusNotice(t("cockpit.slashThinkingSwitched", { level: lvl }));
+					}
+					return true;
+				}
+				case "compact": {
+					if (conn && session.activeSessionId) {
+						setStatusNotice(t("cockpit.slashCompacting"));
+						await conn
+							.request("compaction.run", {
+								sessionId: session.activeSessionId,
+								customInstructions: parsed.arg || undefined,
+							})
+							.catch((err) => {
+								setStatusNotice(err instanceof Error ? err.message : String(err));
+							});
+					}
+					return true;
+				}
+				case "new": {
+					if (ws) {
+						openLaunchpadTab(ws, daemon.activeWorkspaceName ?? ws);
+					}
+					return true;
+				}
+				case "rename": {
+					if (session.activeSessionId) {
+						await renameSession(session.activeSessionId, parsed.arg);
+						setStatusNotice(t("cockpit.slashRenamed"));
+					}
+					return true;
+				}
+				case "clear": {
+					if (conn && session.activeSessionId) {
+						await clearQueues(conn);
+						setStatusNotice(t("cockpit.slashQueueCleared"));
+					}
+					return true;
+				}
+				case "settings": {
+					openSettings();
+					return true;
+				}
+				case "theme": {
+					const target = parsed.arg.trim();
+					if (isThemeId(target)) {
+						useShellUiStore.getState().setTheme(target);
+						setStatusNotice(t("cockpit.slashThemeSwitched", { theme: target }));
+					} else {
+						setPaletteOpen(true);
+					}
+					return true;
+				}
+				case "layout": {
+					const target = parsed.arg.trim();
+					if (target && conn && ws) {
+						await selectLayout(conn, ws, target);
+						setStatusNotice(t("cockpit.slashLayoutSwitched", { layout: target }));
+					} else {
+						setPaletteOpen(true);
+					}
+					return true;
+				}
+				default:
+					return false;
+			}
+		},
+		[
+			clearQueues,
+			conn,
+			openLaunchpadTab,
+			openSettings,
+			renameSession,
+			selectLayout,
+			setModel,
+			setStatusNotice,
+			setThinkingLevel,
+			t,
+		],
+	);
+
 	const renderStageContent = () => {
-		if (activeTab?.kind === "session") return <CockpitView />;
+		if (activeTab?.kind === "session") return <CockpitView onSlashCommand={handleSlashCommand} />;
 		if (activeTab?.kind === "file" && activeTab.filePath) {
 			return (
 				<FileEditorView
@@ -429,19 +582,10 @@ export function WorkbenchShell() {
 				workspaceId={activeTab?.workspaceId ?? activeWorkspaceId}
 				workspaceName={activeTab?.workspaceName ?? activeWorkspaceName}
 				onLaunchPrompt={handleLaunchPrompt}
+				onSlashCommand={handleSlashCommand}
 			/>
 		);
 	};
-
-	const openCommandPalette = useCallback(() => {
-		setSettingsOpen(false);
-		setPaletteOpen(true);
-	}, []);
-
-	const openSettings = useCallback(() => {
-		setPaletteOpen(false);
-		setSettingsOpen(true);
-	}, []);
 
 	const renderBuiltin = (kind: BuiltinBlockKind) => {
 		switch (kind) {
@@ -474,12 +618,13 @@ export function WorkbenchShell() {
 				);
 			case "session":
 				return activeSessionId ? (
-					<CockpitView />
+					<CockpitView onSlashCommand={handleSlashCommand} />
 				) : (
 					<LaunchpadView
 						workspaceId={activeTab?.workspaceId ?? activeWorkspaceId}
 						workspaceName={activeTab?.workspaceName ?? activeWorkspaceName}
 						onLaunchPrompt={handleLaunchPrompt}
+						onSlashCommand={handleSlashCommand}
 					/>
 				);
 			case "files":

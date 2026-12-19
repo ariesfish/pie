@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	Check,
 	ChevronDown,
 	ChevronRight,
 	FileText,
@@ -9,9 +10,11 @@ import {
 	Package,
 	RefreshCw,
 	RotateCcw,
+	SlidersHorizontal,
 	Trash2,
 } from "lucide-react";
 import type {
+	CommandResult,
 	FsEntryInfo,
 	GitStatusResult,
 	PackageInfo,
@@ -22,22 +25,18 @@ import type {
 import { renderMarkdown } from "../lib/markdown";
 import { subscribeDaemonEvents, useDaemonStore } from "../stores/daemon-store";
 import { useSessionStore } from "../stores/session-store";
-import { useShellUiStore, type InspectorMode } from "../stores/shell-ui-store";
+import {
+	ALL_INSPECTOR_MODES,
+	INSPECTOR_MAX_WIDTH,
+	INSPECTOR_MIN_WIDTH,
+	useShellUiStore,
+} from "../stores/shell-ui-store";
 
 export interface InspectorCallbacks {
 	onOpenFile: (workspaceId: string, workspaceName: string, filePath: string) => void;
 	onOpenChanges: (workspaceId: string, workspaceName: string, diffPath?: string) => void;
 	onOpenForkedSession: (workspaceId: string, sessionId: string, sessionFile?: string) => void;
 }
-
-const INSPECTOR_MODES: readonly InspectorMode[] = [
-	"files",
-	"changes",
-	"history",
-	"resources",
-	"usage",
-	"activity",
-];
 
 /* ---------- 1. Dir (Lazy Files Tree) ---------- */
 export function FilesInspectorPanel({
@@ -614,22 +613,17 @@ export function TreeInspectorPanel({
 	);
 }
 
-/* ---------- 4. Pkg (Packages & Loaded Skills) ---------- */
-export function PackagesInspectorPanel() {
+/* ---------- 4a. Global/Project Pi Packages Manager (used inside Settings -> Extensions) ---------- */
+export function PackagesSettingsPanel() {
 	const { t } = useTranslation();
 	const conn = useDaemonStore((s) => s.conn);
 	const workspaceId = useDaemonStore((s) => s.activeWorkspaceId);
-	const sessionId = useSessionStore((s) => s.activeSessionId);
 
 	const [packages, setPackages] = useState<PackageInfo[]>([]);
-	const [skills, setSkills] = useState<SkillInfo[]>([]);
 	const [installSource, setInstallSource] = useState("");
 	const [projectScope, setProjectScope] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [skillFilter, setSkillFilter] = useState("");
-	const [expandedSkillGroups, setExpandedSkillGroups] = useState<Record<string, boolean>>({});
-	const [readingSkill, setReadingSkill] = useState<{ name: string; content: string } | null>(null);
 
 	const loadPackages = useCallback(async () => {
 		if (!conn || !workspaceId) return;
@@ -641,26 +635,9 @@ export function PackagesInspectorPanel() {
 		}
 	}, [conn, workspaceId]);
 
-	const loadSkills = useCallback(async () => {
-		if (!conn || !sessionId) {
-			setSkills([]);
-			return;
-		}
-		try {
-			const res = await conn.request("skills.list", { sessionId });
-			setSkills(res.skills);
-		} catch {
-			setSkills([]);
-		}
-	}, [conn, sessionId]);
-
 	useEffect(() => {
 		void loadPackages();
 	}, [loadPackages]);
-
-	useEffect(() => {
-		void loadSkills();
-	}, [loadSkills]);
 
 	const handleInstall = async (ev: FormEvent) => {
 		ev.preventDefault();
@@ -715,90 +692,8 @@ export function PackagesInspectorPanel() {
 		}
 	};
 
-	const handleReadSkill = async (skill: SkillInfo) => {
-		if (!conn || !sessionId) return;
-		setError(null);
-		try {
-			const res = await conn.request("skills.read", { sessionId, filePath: skill.filePath });
-			setReadingSkill({ name: skill.name, content: res.content });
-		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
-		}
-	};
-
-	const copyLabel = t("common.copy");
-	const skillHtml = useMemo(
-		() => (readingSkill ? renderMarkdown(readingSkill.content, { copyLabel }) : ""),
-		[readingSkill, copyLabel],
-	);
-
-	const needle = skillFilter.trim().toLowerCase();
-	const filteredSkills = needle
-		? skills.filter(
-				(s) =>
-					s.name.toLowerCase().includes(needle) ||
-					(s.description ?? "").toLowerCase().includes(needle),
-			)
-		: skills;
-
-	const skillGroups = useMemo(() => {
-		const classify = (origin: string): { key: string; label: string; rank: number } => {
-			if (origin.startsWith("top-level:project")) {
-				return { key: "project", label: t("inspector.pkg.groupProject"), rank: 0 };
-			}
-			if (origin.startsWith("top-level:user")) {
-				return { key: "user", label: t("inspector.pkg.groupUser"), rank: 1 };
-			}
-			if (origin.startsWith("package:")) {
-				const raw = origin.replace(/^package:[^:]+:/, "");
-				const shortName = raw.split("/").pop() || raw;
-				return {
-					key: `pkg:${raw}`,
-					label: t("inspector.pkg.groupPackage", { name: shortName }),
-					rank: 2,
-				};
-			}
-			if (origin.includes("extension")) {
-				return { key: "extension", label: t("inspector.pkg.groupExtension"), rank: 3 };
-			}
-			return { key: `other:${origin}`, label: t("inspector.pkg.groupOther"), rank: 4 };
-		};
-		const map = new Map<string, { key: string; label: string; rank: number; items: SkillInfo[] }>();
-		for (const sk of filteredSkills) {
-			const g = classify(sk.origin ?? "");
-			const existing = map.get(g.key);
-			if (existing) existing.items.push(sk);
-			else map.set(g.key, { ...g, items: [sk] });
-		}
-		return [...map.values()].sort(
-			(a, b) => a.rank - b.rank || a.label.localeCompare(b.label),
-		);
-	}, [filteredSkills, t]);
-
-	if (readingSkill) {
-		return (
-			<div className="insp-list" data-testid="skill-reader">
-				<div className="insp-toolbar">
-					<span className="tool-name mono">{readingSkill.name}</span>
-					<button
-						type="button"
-						className="mini-btn"
-						onClick={() => setReadingSkill(null)}
-					>
-						{t("inspector.pkg.closeSkill")}
-					</button>
-				</div>
-				<div
-					className="assistant-msg"
-					style={{ fontSize: 13 }}
-					dangerouslySetInnerHTML={{ __html: skillHtml }}
-				/>
-			</div>
-		);
-	}
-
 	return (
-		<div className="insp-list" data-testid="inspector-panel-resources" style={{ gap: 12 }}>
+		<div className="insp-list" data-testid="settings-packages-panel" style={{ gap: 12 }}>
 			{error ? (
 				<div className="error-inline" role="alert">
 					{error}
@@ -873,6 +768,156 @@ export function PackagesInspectorPanel() {
 					))
 				)}
 			</div>
+		</div>
+	);
+}
+
+/* ---------- 4b. Session-Loaded Extensions & Skills (Side Panel "Ext" Tab) ---------- */
+type ResourcesOverview = CommandResult<"resources.overview">;
+
+export function PackagesInspectorPanel() {
+	const { t } = useTranslation();
+	const conn = useDaemonStore((s) => s.conn);
+	const workspaceId = useDaemonStore((s) => s.activeWorkspaceId);
+	const sessionId = useSessionStore((s) => s.activeSessionId);
+
+	const [skills, setSkills] = useState<SkillInfo[]>([]);
+	const [resources, setResources] = useState<ResourcesOverview | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	const [skillFilter, setSkillFilter] = useState("");
+	const [expandedSkillGroups, setExpandedSkillGroups] = useState<Record<string, boolean>>({});
+	const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+	const [readingSkill, setReadingSkill] = useState<{ name: string; content: string } | null>(null);
+
+	const loadSessionExtensions = useCallback(async () => {
+		if (!conn || !sessionId) {
+			setSkills([]);
+			setResources(null);
+			return;
+		}
+		try {
+			const [skRes, ovRes] = await Promise.all([
+				conn.request("skills.list", { sessionId }),
+				conn
+					.request("resources.overview", {
+						sessionId,
+						workspaceId: workspaceId ?? undefined,
+					} as unknown as { workspaceId?: string })
+					.catch(() => null),
+			]);
+			setSkills(skRes.skills);
+			setResources(ovRes);
+		} catch {
+			setSkills([]);
+			setResources(null);
+		}
+	}, [conn, sessionId, workspaceId]);
+
+	useEffect(() => {
+		void loadSessionExtensions();
+	}, [loadSessionExtensions]);
+
+	const handleReadSkill = async (skill: SkillInfo) => {
+		if (!conn || !sessionId) return;
+		setError(null);
+		try {
+			const res = await conn.request("skills.read", { sessionId, filePath: skill.filePath });
+			setReadingSkill({ name: skill.name, content: res.content });
+		} catch (err) {
+			setError(err instanceof Error ? err.message : String(err));
+		}
+	};
+
+	const copyLabel = t("common.copy");
+	const skillHtml = useMemo(
+		() => (readingSkill ? renderMarkdown(readingSkill.content, { copyLabel }) : ""),
+		[readingSkill, copyLabel],
+	);
+
+	const needle = skillFilter.trim().toLowerCase();
+	const filteredSkills = needle
+		? skills.filter(
+				(s) =>
+					s.name.toLowerCase().includes(needle) ||
+					(s.description ?? "").toLowerCase().includes(needle),
+			)
+		: skills;
+
+	const skillGroups = useMemo(() => {
+		const classify = (origin: string): { key: string; label: string; rank: number } => {
+			if (origin.startsWith("top-level:project")) {
+				return { key: "project", label: t("inspector.pkg.groupProject"), rank: 0 };
+			}
+			if (origin.startsWith("top-level:user")) {
+				return { key: "user", label: t("inspector.pkg.groupUser"), rank: 1 };
+			}
+			if (origin.startsWith("package:")) {
+				const raw = origin.replace(/^package:[^:]+:/, "");
+				const shortName = raw.split("/").pop() || raw;
+				return {
+					key: `pkg:${raw}`,
+					label: t("inspector.pkg.groupPackage", { name: shortName }),
+					rank: 2,
+				};
+			}
+			if (origin.includes("extension")) {
+				return { key: "extension", label: t("inspector.pkg.groupExtension"), rank: 3 };
+			}
+			return { key: `other:${origin}`, label: t("inspector.pkg.groupOther"), rank: 4 };
+		};
+		const map = new Map<string, { key: string; label: string; rank: number; items: SkillInfo[] }>();
+		for (const sk of filteredSkills) {
+			const g = classify(sk.origin ?? "");
+			const existing = map.get(g.key);
+			if (existing) existing.items.push(sk);
+			else map.set(g.key, { ...g, items: [sk] });
+		}
+		return [...map.values()].sort(
+			(a, b) => a.rank - b.rank || a.label.localeCompare(b.label),
+		);
+	}, [filteredSkills, t]);
+
+	if (!sessionId) {
+		return (
+			<div className="insp-list" data-testid="inspector-panel-resources">
+				<div className="side-empty">{t("inspector.pkg.noSession")}</div>
+			</div>
+		);
+	}
+
+	if (readingSkill) {
+		return (
+			<div className="insp-list" data-testid="skill-reader">
+				<div className="insp-toolbar">
+					<span className="tool-name mono">{readingSkill.name}</span>
+					<button
+						type="button"
+						className="mini-btn"
+						onClick={() => setReadingSkill(null)}
+					>
+						{t("inspector.pkg.closeSkill")}
+					</button>
+				</div>
+				<div
+					className="assistant-msg"
+					style={{ fontSize: 13 }}
+					dangerouslySetInnerHTML={{ __html: skillHtml }}
+				/>
+			</div>
+		);
+	}
+
+	const loadedExtensions = resources?.extensions ?? [];
+	const loadedCommands = resources?.commands ?? [];
+	const loadedPrompts = resources?.promptTemplates ?? [];
+
+	return (
+		<div className="insp-list" data-testid="inspector-panel-resources" style={{ gap: 12 }}>
+			{error ? (
+				<div className="error-inline" role="alert">
+					{error}
+				</div>
+			) : null}
 
 			<div className="metric-card">
 				<div className="insp-toolbar">
@@ -941,6 +986,111 @@ export function PackagesInspectorPanel() {
 						})}
 					</div>
 				)}
+			</div>
+
+			<div className="collapse-group-list">
+				<div className="collapse-group">
+					<button
+						type="button"
+						className="collapse-group-head"
+						aria-expanded={Boolean(expandedSections["extensions"])}
+						data-testid="session-ext-group"
+						onClick={() =>
+							setExpandedSections((prev) => ({ ...prev, extensions: !prev["extensions"] }))
+						}
+					>
+						<span className="collapse-group-left">
+							{expandedSections["extensions"] ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+							<span>{t("inspector.pkg.extensionsTitle")}</span>
+						</span>
+						<span className="ws-count mono">{loadedExtensions.length}</span>
+					</button>
+					{expandedSections["extensions"] ? (
+						<div className="collapse-group-body">
+							{loadedExtensions.length === 0 ? (
+								<div className="side-empty">{t("inspector.pkg.noneLoaded")}</div>
+							) : (
+								loadedExtensions.map((ext) => (
+									<div
+										key={ext.path}
+										className="palette-row-sub mono"
+										style={{ padding: "3px 8px" }}
+										title={ext.path}
+									>
+										{ext.path.split("/").slice(-2).join("/")}
+									</div>
+								))
+							)}
+						</div>
+					) : null}
+				</div>
+
+				<div className="collapse-group">
+					<button
+						type="button"
+						className="collapse-group-head"
+						aria-expanded={Boolean(expandedSections["commands"])}
+						data-testid="session-cmd-group"
+						onClick={() =>
+							setExpandedSections((prev) => ({ ...prev, commands: !prev["commands"] }))
+						}
+					>
+						<span className="collapse-group-left">
+							{expandedSections["commands"] ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+							<span>{t("inspector.pkg.commandsTitle")}</span>
+						</span>
+						<span className="ws-count mono">{loadedCommands.length}</span>
+					</button>
+					{expandedSections["commands"] ? (
+						<div className="collapse-group-body">
+							{loadedCommands.length === 0 ? (
+								<div className="side-empty">{t("inspector.pkg.noneLoaded")}</div>
+							) : (
+								loadedCommands.map((cmd) => (
+									<div
+										key={`${cmd.source}:${cmd.name}`}
+										className="palette-row-sub mono"
+										style={{ padding: "3px 8px" }}
+									>
+										/{cmd.name} ({cmd.source})
+									</div>
+								))
+							)}
+						</div>
+					) : null}
+				</div>
+
+				{loadedPrompts.length > 0 ? (
+					<div className="collapse-group">
+						<button
+							type="button"
+							className="collapse-group-head"
+							aria-expanded={Boolean(expandedSections["prompts"])}
+							onClick={() =>
+								setExpandedSections((prev) => ({ ...prev, prompts: !prev["prompts"] }))
+							}
+						>
+							<span className="collapse-group-left">
+								{expandedSections["prompts"] ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+								<span>{t("inspector.pkg.promptsTitle")}</span>
+							</span>
+							<span className="ws-count mono">{loadedPrompts.length}</span>
+						</button>
+						{expandedSections["prompts"] ? (
+							<div className="collapse-group-body">
+								{loadedPrompts.map((pt) => (
+									<div
+										key={pt.name}
+										className="palette-row-sub mono"
+										style={{ padding: "3px 8px" }}
+									>
+										{pt.name}
+									</div>
+								))}
+							</div>
+						) : null}
+					</div>
+				) : null}
 			</div>
 		</div>
 	);
@@ -1090,7 +1240,7 @@ export function ActivityInspectorPanel() {
 	);
 }
 
-/* ---------- Resizable 6-Mode Inspector Container ---------- */
+/* ---------- Resizable Configurable Side Panel Container ---------- */
 export function Inspector({
 	onOpenFile,
 	onOpenChanges,
@@ -1099,9 +1249,15 @@ export function Inspector({
 	const { t } = useTranslation();
 	const inspectorMode = useShellUiStore((s) => s.inspectorMode);
 	const inspectorWidth = useShellUiStore((s) => s.inspectorWidth);
+	const visibleInspectorModes = useShellUiStore((s) => s.visibleInspectorModes);
 	const setInspectorMode = useShellUiStore((s) => s.setInspectorMode);
 	const setInspectorWidth = useShellUiStore((s) => s.setInspectorWidth);
+	const toggleInspectorModeVisibility = useShellUiStore(
+		(s) => s.toggleInspectorModeVisibility,
+	);
 
+	const [tabMenuOpen, setTabMenuOpen] = useState(false);
+	const tabMenuRef = useRef<HTMLDivElement | null>(null);
 	const dragCleanupRef = useRef<(() => void) | null>(null);
 
 	useEffect(() => {
@@ -1109,6 +1265,22 @@ export function Inspector({
 			dragCleanupRef.current?.();
 		};
 	}, []);
+
+	useEffect(() => {
+		if (!tabMenuOpen) return;
+		const onDown = (ev: MouseEvent) => {
+			if (!tabMenuRef.current?.contains(ev.target as Node)) setTabMenuOpen(false);
+		};
+		const onKey = (ev: KeyboardEvent) => {
+			if (ev.key === "Escape") setTabMenuOpen(false);
+		};
+		window.addEventListener("mousedown", onDown);
+		window.addEventListener("keydown", onKey);
+		return () => {
+			window.removeEventListener("mousedown", onDown);
+			window.removeEventListener("keydown", onKey);
+		};
+	}, [tabMenuOpen]);
 
 	const startResize = (clientX: number) => {
 		dragCleanupRef.current?.();
@@ -1127,6 +1299,10 @@ export function Inspector({
 		window.addEventListener("mouseup", cleanup);
 	};
 
+	const activeMode = visibleInspectorModes.includes(inspectorMode)
+		? inspectorMode
+		: (visibleInspectorModes[0] ?? "files");
+
 	return (
 		<>
 			<div
@@ -1135,8 +1311,8 @@ export function Inspector({
 				aria-orientation="vertical"
 				aria-label={t("inspector.resizeLabel")}
 				aria-valuenow={inspectorWidth}
-				aria-valuemin={240}
-				aria-valuemax={520}
+				aria-valuemin={INSPECTOR_MIN_WIDTH}
+				aria-valuemax={INSPECTOR_MAX_WIDTH}
 				tabIndex={0}
 				onMouseDown={(e) => {
 					e.preventDefault();
@@ -1154,23 +1330,65 @@ export function Inspector({
 			/>
 			<aside
 				className="inspector"
-				style={{ width: inspectorWidth }}
+				style={{ width: inspectorWidth, minWidth: INSPECTOR_MIN_WIDTH }}
 				data-testid="web-inspector"
 			>
 				<div className="insp-head">
-					<span>{t(`inspector.titles.${inspectorMode}`)}</span>
+					<span>{t(`inspector.titles.${activeMode}`)}</span>
+					<div className="menu-anchor" ref={tabMenuRef}>
+						<button
+							type="button"
+							className={`icon-btn${tabMenuOpen ? " active" : ""}`}
+							aria-label={t("inspector.configureTabs")}
+							aria-haspopup="menu"
+							aria-expanded={tabMenuOpen}
+							title={t("inspector.configureTabs")}
+							data-testid="inspector-tabs-config"
+							onClick={() => setTabMenuOpen((v) => !v)}
+						>
+							<SlidersHorizontal size={13} strokeWidth={1.6} />
+						</button>
+						{tabMenuOpen ? (
+							<div
+								className="menu-popover"
+								role="menu"
+								data-testid="inspector-tabs-menu"
+								style={{ minWidth: 184 }}
+							>
+								{ALL_INSPECTOR_MODES.map((mode) => {
+									const checked = visibleInspectorModes.includes(mode);
+									const isLastOne = checked && visibleInspectorModes.length <= 1;
+									return (
+										<button
+											key={mode}
+											type="button"
+											role="menuitemcheckbox"
+											aria-checked={checked}
+											disabled={isLastOne}
+											data-testid={`inspector-tab-toggle-${mode}`}
+											className={`menu-item${checked ? " active" : ""}`}
+											onClick={() => toggleInspectorModeVisibility(mode)}
+										>
+											<span>{t(`inspector.titles.${mode}`)}</span>
+											{checked ? <Check size={13} strokeWidth={2} /> : null}
+										</button>
+									);
+								})}
+							</div>
+						) : null}
+					</div>
 				</div>
 				<div className="insp-seg mono" role="tablist" aria-label={t("inspector.tablistLabel")}>
-					{INSPECTOR_MODES.map((mode) => (
+					{visibleInspectorModes.map((mode) => (
 						<button
 							key={mode}
 							id={`insp-tab-${mode}`}
 							type="button"
 							role="tab"
-							aria-selected={inspectorMode === mode}
+							aria-selected={activeMode === mode}
 							aria-controls={`insp-panel-${mode}`}
 							data-testid={`insp-tab-${mode}`}
-							className={`seg-btn${inspectorMode === mode ? " active" : ""}`}
+							className={`seg-btn${activeMode === mode ? " active" : ""}`}
 							onClick={() => setInspectorMode(mode)}
 						>
 							{t(`inspector.modes.${mode}`)}
@@ -1178,20 +1396,20 @@ export function Inspector({
 					))}
 				</div>
 				<div
-					id={`insp-panel-${inspectorMode}`}
+					id={`insp-panel-${activeMode}`}
 					role="tabpanel"
-					aria-labelledby={`insp-tab-${inspectorMode}`}
+					aria-labelledby={`insp-tab-${activeMode}`}
 					className="insp-body"
 				>
-					{inspectorMode === "files" ? (
+					{activeMode === "files" ? (
 						<FilesInspectorPanel onOpenFile={onOpenFile} />
-					) : inspectorMode === "changes" ? (
+					) : activeMode === "changes" ? (
 						<GitInspectorPanel onOpenChanges={onOpenChanges} />
-					) : inspectorMode === "history" ? (
+					) : activeMode === "history" ? (
 						<TreeInspectorPanel onOpenForkedSession={onOpenForkedSession} />
-					) : inspectorMode === "resources" ? (
+					) : activeMode === "resources" ? (
 						<PackagesInspectorPanel />
-					) : inspectorMode === "usage" ? (
+					) : activeMode === "usage" ? (
 						<UsageInspectorPanel />
 					) : (
 						<ActivityInspectorPanel />

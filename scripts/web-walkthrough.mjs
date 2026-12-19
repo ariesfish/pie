@@ -414,12 +414,19 @@ try {
 		await page.screenshot({ path: join(SHOTS, "08-git-split-diff.png") });
 		pass("Inspector Git + Unified/Split Diff with inline word highlights verified");
 
-		// Pkg & Log
+		// Pkg (Session-loaded extensions) & Log + Configurable tabs menu
 		await page.getByTestId("insp-tab-resources").click();
 		await page.getByTestId("inspector-panel-resources").waitFor({ timeout: 5_000 });
 		await page.getByTestId("insp-tab-activity").click();
 		await page.getByTestId("inspector-panel-activity").waitFor({ timeout: 5_000 });
-		pass("Inspector Pkg and Log panels verified");
+		// Hide & re-enable Events tab via side-panel tab configurator
+		await page.getByTestId("inspector-tabs-config").click();
+		await page.getByTestId("inspector-tab-toggle-activity").click();
+		assert((await page.getByTestId("insp-tab-activity").count()) === 0, "Events tab should be hidden after toggle");
+		await page.getByTestId("inspector-tab-toggle-activity").click();
+		await page.getByTestId("insp-tab-activity").waitFor({ timeout: 5_000 });
+		await page.keyboard.press("Escape");
+		pass("Side panel session extensions, events, and configurable visible tabs verified");
 
 		// 4. Cmd+K Command Palette & Settings custom provider CRUD
 		await page.keyboard.press("Control+k");
@@ -450,15 +457,14 @@ try {
 			() => document.querySelector('[data-testid="settings-default-model"]')?.textContent?.includes("walk-provider/walk-model"),
 			{ timeout: 8_000 },
 		);
-		// Expand collapsed Advanced raw models.json and verify it auto-synced after provider CRUD!
-		await page.getByTestId("raw-models-toggle").click();
-		const rawModelsVal = await page.getByTestId("config-textarea-models").inputValue();
-		assert(rawModelsVal.includes("walk-provider"), "Raw models.json did not auto-reload after CRUD");
 		await page.screenshot({ path: join(SHOTS, "10-settings-models.png") });
 		await page.getByTestId("provider-delete-walk-provider").click();
 		await page.getByTestId("provider-card-walk-provider").waitFor({ state: "detached", timeout: 8_000 });
+		// Verify Extensions tab manages global/project packages without session-scoped runtime dump
+		await page.getByTestId("settings-tab-extensions").click();
+		await page.getByTestId("settings-packages-panel").waitFor({ timeout: 5_000 });
 		await page.getByTestId("settings-close-btn").click();
-		pass("Settings Models provider CRUD + setDefault + raw JSON sync verified");
+		pass("Settings Theme, unified Models provider CRUD + setDefault, and Packages management verified");
 
 		// 5. ADR-0009 Composable Layout: Personal Assistant + sandboxed Mods + Range 206 + hot reload + Escape
 		await page.getByTestId(`session-row-${seedAlphaId}`).click();

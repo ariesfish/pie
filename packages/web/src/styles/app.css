@@ -466,7 +466,8 @@ select:focus-visible {
 }
 
 .inspector {
-  width: 304px;
+  width: 360px;
+  min-width: 340px;
   flex-shrink: 0;
   background: var(--s1);
   border-left: 1px solid var(--border);
@@ -477,7 +478,7 @@ select:focus-visible {
 
 .insp-head {
   height: 36px;
-  padding: 0 12px;
+  padding: 0 10px 0 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -493,19 +494,24 @@ select:focus-visible {
 }
 
 .insp-seg {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  display: flex;
+  align-items: center;
   gap: 2px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
 }
 
 .seg-btn {
+  flex: 1;
+  min-width: 0;
   height: 28px;
+  padding: 0 6px;
   border-radius: 6px;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 12px;
+  white-space: nowrap;
   color: var(--fg3);
   border: 1px solid transparent;
   background: transparent;

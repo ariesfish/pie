@@ -2,32 +2,25 @@ import {
 	useCallback,
 	useEffect,
 	useMemo,
-	useReducer,
 	useRef,
 	useState,
 	type FormEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import {
 	MODEL_PROVIDER_ID_PATTERN,
 	type CommandResult,
-	type ConfigFile,
 	type ModelProviderDraft,
 	type ModelProviderModelDraft,
 } from "@pie/protocol";
 
 import { setWebLocale, type WebLocale } from "../i18n/index";
-import {
-	createInitialConfigDocState,
-	isConfigConflictError,
-	reduceConfigDocState,
-} from "../lib/settings-cas";
 import { useDaemonStore } from "../stores/daemon-store";
 import { useSessionStore } from "../stores/session-store";
-import { useShellUiStore } from "../stores/shell-ui-store";
+import { ALL_INSPECTOR_MODES, useShellUiStore } from "../stores/shell-ui-store";
 import { THEME_LIST } from "../styles/themes";
-import { PackagesInspectorPanel } from "./Inspector";
+import { PackagesSettingsPanel } from "./Inspector";
 
 export interface SettingsModalProps {
 	open: boolean;
@@ -36,7 +29,6 @@ export interface SettingsModalProps {
 
 type SettingsTab = "general" | "theme" | "models" | "extensions";
 type ConfigOverview = CommandResult<"config.overview">;
-type ResourcesOverview = CommandResult<"resources.overview">;
 
 interface UnifiedProviderModel {
 	id: string;
@@ -90,181 +82,6 @@ function fmtContext(n?: number): string | null {
 	return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
 }
 
-function ConfigJsonEditor({
-	file,
-	title,
-	primary = true,
-	reloadSignal = 0,
-	collapsible = false,
-	defaultExpanded = true,
-	toggleTestId,
-	onApplied,
-}: {
-	file: ConfigFile;
-	title: string;
-	primary?: boolean;
-	reloadSignal?: number;
-	collapsible?: boolean;
-	defaultExpanded?: boolean;
-	toggleTestId?: string;
-	onApplied?: () => void;
-}) {
-	const { t } = useTranslation();
-	const conn = useDaemonStore((s) => s.conn);
-	const [expanded, setExpanded] = useState(collapsible ? defaultExpanded : true);
-	const [state, dispatch] = useReducer(
-		reduceConfigDocState,
-		undefined,
-		createInitialConfigDocState,
-	);
-
-	const load = useCallback(async () => {
-		if (!conn) return;
-		dispatch({ type: "loadStarted" });
-		try {
-			const res = await conn.request("config.read", { file });
-			dispatch({ type: "loaded", content: res.content, revision: res.revision });
-		} catch (err) {
-			dispatch({
-				type: "loadFailed",
-				error: err instanceof Error ? err.message : String(err),
-			});
-		}
-	}, [conn, file]);
-
-	useEffect(() => {
-		void load();
-	}, [load, reloadSignal]);
-
-	const save = async (forceOverwrite = false) => {
-		if (!conn || state.saving) return;
-		if (!forceOverwrite && state.revision === null) return;
-		const snapshot = state.draft;
-		dispatch({ type: "saveStarted" });
-		try {
-			const written = await conn.request("config.write", {
-				file,
-				content: snapshot,
-				expectedRevision: forceOverwrite ? undefined : (state.revision ?? undefined),
-			});
-			// Commit written revision before config.apply so an apply error never causes a false CAS conflict.
-			try {
-				const applied = await conn.request("config.apply", { files: [file] });
-				const appliedCount = applied.sessions.filter((s) => s.status === "applied").length;
-				dispatch({
-					type: "saveSucceeded",
-					savedContent: snapshot,
-					revision: written.revision,
-					notice: t("settings.general.applied", { count: appliedCount }),
-				});
-			} catch (applyErr) {
-				dispatch({
-					type: "saveSucceeded",
-					savedContent: snapshot,
-					revision: written.revision,
-				});
-				dispatch({
-					type: "saveFailed",
-					error: applyErr instanceof Error ? applyErr.message : String(applyErr),
-				});
-			}
-			onApplied?.();
-		} catch (err) {
-			if (isConfigConflictError(err)) {
-				dispatch({ type: "saveConflict" });
-			} else {
-				dispatch({
-					type: "saveFailed",
-					error: err instanceof Error ? err.message : String(err),
-				});
-			}
-		}
-	};
-
-	const saveBtnClass = primary && !state.conflict ? "btn btn-accent" : "btn btn-sec";
-
-	return (
-		<div className="settings-section" data-testid={`config-editor-${file}`}>
-			<div className="provider-head">
-				{collapsible ? (
-					<button
-						type="button"
-						className="collapse-section-btn"
-						aria-expanded={expanded}
-						data-testid={toggleTestId ?? `config-toggle-${file}`}
-						onClick={() => setExpanded((v) => !v)}
-					>
-						{expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-						<span>{title}</span>
-					</button>
-				) : (
-					<h3 className="mono">{title}</h3>
-				)}
-				{expanded ? (
-					<div className="banner-actions">
-						<button
-							type="button"
-							className="mini-btn"
-							aria-label={t("settings.general.reload")}
-							onClick={() => void load()}
-						>
-							<RefreshCw size={12} />
-						</button>
-						<button
-							type="button"
-							className={saveBtnClass}
-							data-testid={`config-save-${file}`}
-							disabled={state.saving || !state.dirty || state.conflict || state.revision === null}
-							onClick={() => void save(false)}
-						>
-							{t("settings.general.saveAndApply")}
-						</button>
-					</div>
-				) : null}
-			</div>
-
-			{expanded ? (
-				<>
-					{state.conflict ? (
-						<div className="banner-strip warn" role="alert" data-testid={`config-conflict-${file}`}>
-							<span>{t("settings.general.conflictBanner")}</span>
-							<div className="banner-actions">
-								<button type="button" className="btn btn-sec" onClick={() => void load()}>
-									{t("settings.general.reload")}
-								</button>
-								<button type="button" className="btn btn-accent" onClick={() => void save(true)}>
-									{t("settings.general.forceOverwrite")}
-								</button>
-							</div>
-						</div>
-					) : null}
-
-					{state.error ? (
-						<div className="error-inline" role="alert">
-							{state.error}
-						</div>
-					) : null}
-
-					{state.savedNotice ? (
-						<div className="ok-inline" role="status">
-							{state.savedNotice}
-						</div>
-					) : null}
-
-					<textarea
-						className="json-editor mono"
-						aria-label={title}
-						data-testid={`config-textarea-${file}`}
-						value={state.draft}
-						disabled={state.loading}
-						onChange={(e) => dispatch({ type: "edited", content: e.target.value })}
-					/>
-				</>
-			) : null}
-		</div>
-	);
-}
-
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
 	const { t, i18n } = useTranslation();
 	const conn = useDaemonStore((s) => s.conn);
@@ -284,16 +101,16 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 	const activeSessionId = useSessionStore((s) => s.activeSessionId);
 	const themeId = useShellUiStore((s) => s.theme);
 	const setTheme = useShellUiStore((s) => s.setTheme);
+	const visibleInspectorModes = useShellUiStore((s) => s.visibleInspectorModes);
+	const toggleInspectorModeVisibility = useShellUiStore(
+		(s) => s.toggleInspectorModeVisibility,
+	);
 
 	const [tab, setTab] = useState<SettingsTab>("general");
 	const [overview, setOverview] = useState<ConfigOverview | null>(null);
-	const [resources, setResources] = useState<ResourcesOverview | null>(null);
 	const [modelsError, setModelsError] = useState<string | null>(null);
 	const [modelsNotice, setModelsNotice] = useState<string | null>(null);
 	const [providerBusy, setProviderBusy] = useState(false);
-	const [modelsReloadSignal, setModelsReloadSignal] = useState(0);
-	const [settingsReloadSignal, setSettingsReloadSignal] = useState(0);
-	const [expandedRuntimeGroups, setExpandedRuntimeGroups] = useState<Record<string, boolean>>({});
 
 	// Provider CRUD form state
 	const [editingProvider, setEditingProvider] = useState<boolean>(false);
@@ -318,28 +135,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 		}
 	}, [conn]);
 
-	const loadResources = useCallback(async () => {
-		if (!conn || !activeSessionId) {
-			setResources(null);
-			return;
-		}
-		try {
-			const res = await conn.request("resources.overview", {
-				sessionId: activeSessionId,
-				workspaceId: activeWorkspaceId ?? undefined,
-			} as unknown as { workspaceId?: string });
-			setResources(res);
-		} catch {
-			setResources(null);
-		}
-	}, [conn, activeSessionId, activeWorkspaceId]);
-
 	useEffect(() => {
 		if (!open) return;
 		prevFocusRef.current = document.activeElement as HTMLElement | null;
 		window.setTimeout(() => closeBtnRef.current?.focus(), 0);
 		void loadOverview();
-		void loadResources();
 		const onKeyDown = (ev: KeyboardEvent) => {
 			if (ev.key === "Escape") {
 				ev.preventDefault();
@@ -351,13 +151,13 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 			window.removeEventListener("keydown", onKeyDown);
 			prevFocusRef.current?.focus?.();
 		};
-	}, [open, loadOverview, loadResources, onClose]);
+	}, [open, loadOverview, onClose]);
 
 	const wsCatalog = activeWorkspaceId ? modelsByWorkspace[activeWorkspaceId] : undefined;
 	const catalog = wsCatalog && wsCatalog.length > 0 ? wsCatalog : globalModels;
 
 	// Merge auth-authenticated providers (from catalog) and models.json custom providers
-	// into one unified per-provider list so users do not hunt across two sections.
+	// into one unified per-provider list.
 	const unifiedProviders = useMemo<UnifiedProviderGroup[]>(() => {
 		const map = new Map<string, UnifiedProviderGroup>();
 		const customDetails = overview?.models.details ?? [];
@@ -465,9 +265,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 			const appliedCount = applied.sessions.filter((s) => s.status === "applied").length;
 			setEditingProvider(false);
 			setModelsNotice(t("settings.general.applied", { count: appliedCount }));
-			setModelsReloadSignal((n) => n + 1);
 			await loadOverview();
-			if (activeWorkspaceId) void refreshModels(activeWorkspaceId);
+			await refreshModels(activeWorkspaceId ?? undefined, activeSessionId ?? undefined);
 		} catch (err) {
 			setModelsError(err instanceof Error ? err.message : String(err));
 		} finally {
@@ -488,9 +287,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 			const applied = await conn.request("config.apply", { files: ["models"] });
 			const appliedCount = applied.sessions.filter((s) => s.status === "applied").length;
 			setModelsNotice(t("settings.general.applied", { count: appliedCount }));
-			setModelsReloadSignal((n) => n + 1);
 			await loadOverview();
-			if (activeWorkspaceId) void refreshModels(activeWorkspaceId);
+			await refreshModels(activeWorkspaceId ?? undefined, activeSessionId ?? undefined);
 		} catch (err) {
 			setModelsError(err instanceof Error ? err.message : String(err));
 		} finally {
@@ -512,7 +310,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 			const applied = await conn.request("config.apply", { files: ["settings"] });
 			const appliedCount = applied.sessions.filter((s) => s.status === "applied").length;
 			setModelsNotice(t("settings.general.applied", { count: appliedCount }));
-			setSettingsReloadSignal((n) => n + 1);
 			void refreshConfigDefaults();
 			await loadOverview();
 		} catch (err) {
@@ -656,14 +453,32 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 									</div>
 								</section>
 
-								<ConfigJsonEditor
-									file="settings"
-									title={t("settings.general.settingsJsonTitle")}
-									collapsible
-									defaultExpanded={false}
-									reloadSignal={settingsReloadSignal}
-									onApplied={() => void loadOverview()}
-								/>
+								<section className="settings-section">
+									<h3>{t("settings.general.panelTabsTitle")}</h3>
+									<p className="connect-tip" style={{ margin: 0 }}>
+										{t("settings.general.panelTabsHint")}
+									</p>
+									<div className="theme-grid">
+										{ALL_INSPECTOR_MODES.map((mode) => {
+											const checked = visibleInspectorModes.includes(mode);
+											const isLast = checked && visibleInspectorModes.length <= 1;
+											return (
+												<button
+													key={mode}
+													type="button"
+													className={`theme-tile${checked ? " active" : ""}`}
+													aria-pressed={checked}
+													disabled={isLast}
+													data-testid={`settings-panel-tab-${mode}`}
+													onClick={() => toggleInspectorModeVisibility(mode)}
+												>
+													<span>{t(`inspector.titles.${mode}`)}</span>
+													{checked ? <Check size={13} /> : null}
+												</button>
+											);
+										})}
+									</div>
+								</section>
 							</>
 						) : null}
 
@@ -938,118 +753,17 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 										))
 									)}
 								</section>
-
-								<ConfigJsonEditor
-									file="models"
-									title={t("settings.models.rawJsonTitle")}
-									primary={false}
-									collapsible
-									defaultExpanded={false}
-									toggleTestId="raw-models-toggle"
-									reloadSignal={modelsReloadSignal}
-									onApplied={() => {
-										void loadOverview();
-										if (activeWorkspaceId) void refreshModels(activeWorkspaceId);
-									}}
-								/>
 							</>
 						) : null}
 
 						{tab === "extensions" ? (
-							<>
-								<PackagesInspectorPanel />
-								<section className="settings-section">
-									<h3>{t("settings.extensions.overviewTitle")}</h3>
-									<p className="connect-tip" style={{ margin: 0 }}>
-										{activeSessionId
-											? t("settings.extensions.overviewHint")
-											: t("settings.extensions.openSessionHint")}
-									</p>
-									{activeSessionId ? (
-										<div className="collapse-group-list">
-											{(
-												[
-													{
-														key: "extensions",
-														label: t("settings.extensions.extensionsCount", {
-															count: resources?.extensions.length ?? 0,
-														}),
-														items: (resources?.extensions ?? []).map((ext) => ({
-															id: ext.path,
-															primary: ext.path.split("/").slice(-2).join("/"),
-															sub: ext.path,
-														})),
-													},
-													{
-														key: "commands",
-														label: t("settings.extensions.commandsCount", {
-															count: resources?.commands.length ?? 0,
-														}),
-														items: (resources?.commands ?? []).map((cmd) => ({
-															id: `${cmd.source}:${cmd.name}`,
-															primary: `/${cmd.name}`,
-															sub: cmd.source,
-														})),
-													},
-													{
-														key: "prompts",
-														label: t("settings.extensions.promptsCount", {
-															count: resources?.promptTemplates.length ?? 0,
-														}),
-														items: (resources?.promptTemplates ?? []).map((pt) => ({
-															id: pt.name,
-															primary: pt.name,
-															sub: pt.description ?? "",
-														})),
-													},
-												] as const
-											).map((grp) => {
-												const isOpen = Boolean(expandedRuntimeGroups[grp.key]);
-												return (
-													<div key={grp.key} className="collapse-group">
-														<button
-															type="button"
-															className="collapse-group-head"
-															aria-expanded={isOpen}
-															data-testid={`runtime-group-${grp.key}`}
-															onClick={() =>
-																setExpandedRuntimeGroups((prev) => ({
-																	...prev,
-																	[grp.key]: !prev[grp.key],
-																}))
-															}
-														>
-															<span className="collapse-group-left">
-																{isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-																<span>{grp.label}</span>
-															</span>
-														</button>
-														{isOpen ? (
-															<div className="collapse-group-body">
-																{grp.items.length === 0 ? (
-																	<div className="side-empty">{t("settings.extensions.none")}</div>
-																) : (
-																	grp.items.map((row) => (
-																		<div
-																			key={row.id}
-																			className="palette-row-sub mono"
-																			style={{ padding: "3px 8px" }}
-																			title={row.sub || row.primary}
-																		>
-																			{row.primary}
-																			{row.sub && row.sub !== row.primary ? ` · ${row.sub}` : ""}
-																		</div>
-																	))
-																)}
-															</div>
-														) : null}
-													</div>
-												);
-											})}
-										</div>
-									) : null}
-								</section>
-							</>
+							<section className="settings-section">
+								<h3>{t("settings.extensions.title")}</h3>
+								<p className="connect-tip" style={{ margin: 0 }}>
+									{t("settings.extensions.subtitle")}
+								</p>
+								<PackagesSettingsPanel />
+							</section>
 						) : null}
 					</div>
 				</div>

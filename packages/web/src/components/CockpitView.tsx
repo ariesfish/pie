@@ -28,6 +28,7 @@ import { renderMarkdown } from "../lib/markdown";
 import { mergeSlashCommands, type ParsedSlashInput } from "../lib/slash-commands";
 import { useDaemonStore } from "../stores/daemon-store";
 import { useSessionStore, type LivePhase, type LiveToolState } from "../stores/session-store";
+import { useShellUiStore } from "../stores/shell-ui-store";
 import { CommandDock } from "./CommandDock";
 
 export interface CockpitViewProps {
@@ -129,14 +130,17 @@ function ReasoningBlock({
 	streaming,
 	meta,
 	encrypted,
+	defaultOpen,
 }: {
 	text: string;
 	streaming?: boolean;
 	meta?: string;
 	encrypted?: boolean;
+	defaultOpen: boolean;
 }) {
 	const { t } = useTranslation();
-	const [open, setOpen] = useState(Boolean(streaming));
+	const [manualOpen, setManualOpen] = useState<boolean | null>(null);
+	const open = manualOpen ?? defaultOpen;
 
 	return (
 		<div className={`thought-block${open ? " open" : ""}`} data-testid="reasoning-block">
@@ -144,7 +148,7 @@ function ReasoningBlock({
 				type="button"
 				className="thought-head"
 				aria-expanded={open}
-				onClick={() => setOpen((v) => !v)}
+				onClick={() => setManualOpen(!open)}
 			>
 				<Sparkles
 					size={12.5}
@@ -159,7 +163,7 @@ function ReasoningBlock({
 				</span>
 			</button>
 			{open ? (
-				<div className="thought-body">
+				<div className="thought-body" data-testid="reasoning-body">
 					{text || (encrypted ? t("cockpit.reasoningEncrypted") : "")}
 				</div>
 			) : null}
@@ -519,6 +523,7 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 
 	const activeSessionId = useSessionStore((s) => s.activeSessionId);
 	const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
+	const expandReasoningByDefault = useShellUiStore((s) => s.expandReasoningByDefault);
 	const loading = useSessionStore((s) => s.loading);
 	const entries = useSessionStore((s) => s.entries);
 	const hasMoreEntries = useSessionStore((s) => s.hasMoreEntries);
@@ -555,6 +560,8 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 	const setStatusNotice = useSessionStore((s) => s.setStatusNotice);
 
 	const scrollRef = useRef<HTMLDivElement | null>(null);
+	const streamColRef = useRef<HTMLDivElement | null>(null);
+	const isNearBottomRef = useRef(true);
 	const userNodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 	const [activeAnchorId, setActiveAnchorId] = useState<string | null>(null);
 	const [flashAnchorId, setFlashAnchorId] = useState<string | null>(null);
@@ -608,9 +615,29 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 		return { liveTopLevelTools: topLevel, liveChildrenByParent: children };
 	}, [activeTools, committedToolCallIds]);
 
+	// Always re-pin to bottom when switching sessions or sending a new prompt.
+	useEffect(() => {
+		isNearBottomRef.current = true;
+	}, [activeSessionId, pendingUserMessage]);
+
+	// Keep the latest streaming reasoning, tool outputs, and messages pinned at the
+	// bottom whenever content grows — without fighting manual scroll-up.
+	useEffect(() => {
+		const scrollEl = scrollRef.current;
+		const colEl = streamColRef.current;
+		if (!scrollEl || !colEl || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(() => {
+			if (isNearBottomRef.current) {
+				scrollEl.scrollTop = scrollEl.scrollHeight;
+			}
+		});
+		observer.observe(colEl);
+		return () => observer.disconnect();
+	}, []);
+
 	useEffect(() => {
 		const el = scrollRef.current;
-		if (!el) return;
+		if (!el || !isNearBottomRef.current) return;
 		el.scrollTop = el.scrollHeight;
 	}, [
 		entries.length,
@@ -620,6 +647,8 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 		streamingThinking.length,
 		permissions.length,
 		liveTopLevelTools.length,
+		activeTools,
+		livePhase,
 		isStreaming,
 	]);
 
@@ -650,6 +679,7 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 						text={text}
 						encrypted={!text && (hasSignature || redacted)}
 						meta={metaParts.length > 0 ? metaParts.join(" · ") : undefined}
+						defaultOpen={expandReasoningByDefault}
 					/>
 				);
 			}
@@ -748,6 +778,14 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 		flashTimerRef.current = window.setTimeout(() => setFlashAnchorId(null), 1200);
 	};
 
+	const handleStreamScroll = useCallback(() => {
+		const el = scrollRef.current;
+		if (el) {
+			isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 96;
+		}
+		syncActiveAnchor();
+	}, [syncActiveAnchor]);
+
 	const showAnchorTip = (btn: HTMLButtonElement, preview: string) => {
 		const stage = stageRef.current;
 		if (!stage) return;
@@ -802,8 +840,8 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 					</div>
 				) : null}
 
-				<div className="stream-scroll" ref={scrollRef} onScroll={syncActiveAnchor}>
-					<div className="stream-col">
+				<div className="stream-scroll" ref={scrollRef} onScroll={handleStreamScroll}>
+					<div className="stream-col" ref={streamColRef}>
 						{hasMoreEntries && conn ? (
 							<button
 								type="button"
@@ -901,8 +939,31 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 							</div>
 						) : null}
 
+						{liveAssistantFallback &&
+						!streamingText &&
+						!streamingThinking &&
+						liveTopLevelTools.length === 0 ? (
+							<div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+								{renderAssistantBlocks(
+									"live-fallback",
+									liveAssistantFallback.content ?? [],
+								)}
+							</div>
+						) : null}
+
 					{streamingThinking ? (
-						<ReasoningBlock text={streamingThinking} streaming />
+						<ReasoningBlock
+							text={streamingThinking}
+							streaming
+							defaultOpen={expandReasoningByDefault}
+						/>
+					) : null}
+
+					{streamingText ? (
+						<div data-testid="streaming-assistant">
+							<MarkdownBlock text={streamingText} />
+							<span className="stream-caret" aria-hidden="true" />
+						</div>
 					) : null}
 
 					{liveTopLevelTools.map((tool) => (
@@ -917,22 +978,6 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 							liveChildren={liveChildrenByParent.get(tool.toolCallId)}
 						/>
 					))}
-
-					{streamingText ? (
-						<div data-testid="streaming-assistant">
-							<MarkdownBlock text={streamingText} />
-							<span className="stream-caret" aria-hidden="true" />
-						</div>
-					) : null}
-
-					{liveAssistantFallback && !streamingText ? (
-						<div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-							{renderAssistantBlocks(
-								"live-fallback",
-								liveAssistantFallback.content ?? [],
-							)}
-						</div>
-					) : null}
 
 					{isStreaming ? (
 						<LiveActivityIndicator phase={livePhase} startedAt={streamStartedAt} />

@@ -64,6 +64,8 @@ export function CommandPalette({
 	const themeId = useShellUiStore((s) => s.theme);
 	const setTheme = useShellUiStore((s) => s.setTheme);
 	const setInspectorMode = useShellUiStore((s) => s.setInspectorMode);
+	const expandReasoningByDefault = useShellUiStore((s) => s.expandReasoningByDefault);
+	const setExpandReasoningByDefault = useShellUiStore((s) => s.setExpandReasoningByDefault);
 
 	const layouts = useLayoutStore((s) => s.layouts);
 	const activeLayoutId = useLayoutStore((s) => s.activeLayoutId);
@@ -93,6 +95,17 @@ export function CommandPalette({
 			badge: "⌘,",
 			keywords: "preferences config models theme language",
 			run: onOpenSettings,
+		});
+		list.push({
+			id: "action:toggle-reasoning-default",
+			group: "actions",
+			title: t("palette.toggleReasoningDefault", {
+				next: expandReasoningByDefault
+					? t("settings.general.reasoningCollapsed")
+					: t("settings.general.reasoningExpanded"),
+			}),
+			keywords: "reasoning thinking collapse expand default",
+			run: () => setExpandReasoningByDefault(!expandReasoningByDefault),
 		});
 		const nextLang = i18n.language === "zh-CN" ? "en" : "zh-CN";
 		list.push({
@@ -187,6 +200,7 @@ export function CommandPalette({
 	}, [
 		activeWorkspaceId,
 		activeWorkspaceName,
+		expandReasoningByDefault,
 		i18n.language,
 		layouts,
 		activeLayoutId,
@@ -197,6 +211,7 @@ export function CommandPalette({
 		onSelectLayout,
 		selectWorkspace,
 		sessionsByWorkspace,
+		setExpandReasoningByDefault,
 		setInspectorMode,
 		setTheme,
 		t,

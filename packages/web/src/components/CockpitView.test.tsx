@@ -2,13 +2,14 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import "../i18n/index";
 import { CockpitView } from "./CockpitView";
 import { useDaemonStore } from "../stores/daemon-store";
 import { useSessionStore } from "../stores/session-store";
+import { useShellUiStore } from "../stores/shell-ui-store";
 
 describe("CockpitView streaming, tools, permissions, and Command-Dock controls", () => {
 	const requestMock = vi.fn(async () => ({ settled: ["p1", "p2"], unknown: [] }));
@@ -16,6 +17,7 @@ describe("CockpitView streaming, tools, permissions, and Command-Dock controls",
 	beforeEach(() => {
 		vi.stubGlobal("React", React);
 		requestMock.mockClear();
+		useShellUiStore.setState({ expandReasoningByDefault: false });
 		useDaemonStore.setState({
 			status: "connected",
 			conn: { request: requestMock } as never,
@@ -137,5 +139,79 @@ describe("CockpitView streaming, tools, permissions, and Command-Dock controls",
 			level: "high",
 			persist: true,
 		});
+	});
+
+	it("keeps streaming reasoning collapsed by default, respects settings toggle, and places live blocks at the bottom", () => {
+		useSessionStore.setState({
+			entries: [
+				{
+					id: "e-u1",
+					parentId: null,
+					timestamp: "2026-01-01T00:00:00.000Z",
+					type: "message",
+					message: { role: "user", content: "Check files" },
+				},
+				{
+					id: "e-a1",
+					parentId: "e-u1",
+					timestamp: "2026-01-01T00:00:01.000Z",
+					type: "message",
+					message: {
+						role: "assistant",
+						content: [{ type: "text", text: "Earlier committed assistant turn" }],
+					},
+				},
+			],
+			isStreaming: true,
+			streamingThinking: "Fresh turn 2 reasoning",
+			streamingText: "Fresh turn 2 text",
+			liveAssistantFallback: {
+				role: "assistant",
+				provider: "anthropic",
+				model: "claude-sonnet-4",
+				content: [{ type: "text", text: "Stale fallback must stay hidden during live stream" }],
+			},
+			activeTools: {
+				t2: {
+					toolCallId: "t2",
+					toolName: "read",
+					args: { path: "index.ts" },
+					status: "running",
+					startedAt: Date.now(),
+					partialOutput: "",
+				},
+			},
+		});
+
+		const { container } = render(<CockpitView />);
+
+		// Default is collapsed even while streaming.
+		const reasoningBtn = screen.getByTestId("reasoning-block").querySelector("button")!;
+		expect(reasoningBtn.getAttribute("aria-expanded")).toBe("false");
+		expect(screen.queryByTestId("reasoning-body")).toBeNull();
+
+		// Stale fallback must NOT render while live turn is active.
+		expect(container.textContent).not.toContain("Stale fallback must stay hidden");
+
+		// Live reasoning, streaming text, and running tool card all appear AFTER committed history.
+		const fullText = container.textContent ?? "";
+		const committedIdx = fullText.indexOf("Earlier committed assistant turn");
+		const liveReasoningIdx = fullText.indexOf("Reasoning");
+		const liveTextIdx = fullText.indexOf("Fresh turn 2 text");
+		const liveToolIdx = fullText.indexOf("index.ts");
+		expect(committedIdx).toBeGreaterThan(-1);
+		expect(liveReasoningIdx).toBeGreaterThan(committedIdx);
+		expect(liveTextIdx).toBeGreaterThan(liveReasoningIdx);
+		expect(liveToolIdx).toBeGreaterThan(liveTextIdx);
+
+		// Toggling the user setting to expanded opens non-manually-toggled reasoning blocks.
+		act(() => {
+			useShellUiStore.getState().setExpandReasoningByDefault(true);
+		});
+		expect(screen.getByTestId("reasoning-body").textContent).toContain("Fresh turn 2 reasoning");
+
+		// Clicking toggles manually regardless of default setting.
+		fireEvent.click(reasoningBtn);
+		expect(screen.queryByTestId("reasoning-body")).toBeNull();
 	});
 });

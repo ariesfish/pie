@@ -28,6 +28,23 @@ export const INSPECTOR_MAX_WIDTH = 560;
 export const INSPECTOR_DEFAULT_WIDTH = 360;
 
 const MODES_STORAGE_KEY = "pie-web-inspector-modes";
+const REASONING_STORAGE_KEY = "pie-web-expand-reasoning";
+
+function readPersistedExpandReasoning(): boolean {
+	try {
+		return localStorage.getItem(REASONING_STORAGE_KEY) === "true";
+	} catch {
+		return false;
+	}
+}
+
+function writePersistedExpandReasoning(expand: boolean): void {
+	try {
+		localStorage.setItem(REASONING_STORAGE_KEY, expand ? "true" : "false");
+	} catch {
+		// Ignore storage quota / private-mode failures.
+	}
+}
 
 function readPersistedVisibleModes(): InspectorMode[] {
 	try {
@@ -56,12 +73,14 @@ interface ShellUiState {
 	inspectorMode: InspectorMode;
 	inspectorWidth: number;
 	visibleInspectorModes: InspectorMode[];
+	expandReasoningByDefault: boolean;
 
 	setTheme: (id: ThemeId, persist?: boolean) => void;
 	toggleInspector: () => void;
 	setInspectorMode: (mode: InspectorMode) => void;
 	setInspectorWidth: (width: number) => void;
 	toggleInspectorModeVisibility: (mode: InspectorMode) => void;
+	setExpandReasoningByDefault: (expand: boolean) => void;
 }
 
 const initialTheme = readPersistedTheme();
@@ -70,6 +89,7 @@ const initialVisibleModes = readPersistedVisibleModes();
 const initialMode: InspectorMode = initialVisibleModes.includes("usage")
 	? "usage"
 	: (initialVisibleModes[0] ?? "files");
+const initialExpandReasoning = readPersistedExpandReasoning();
 
 export const useShellUiStore = create<ShellUiState>((set) => ({
 	theme: initialTheme,
@@ -77,6 +97,7 @@ export const useShellUiStore = create<ShellUiState>((set) => ({
 	inspectorMode: initialMode,
 	inspectorWidth: INSPECTOR_DEFAULT_WIDTH,
 	visibleInspectorModes: initialVisibleModes,
+	expandReasoningByDefault: initialExpandReasoning,
 
 	setTheme(id, persist = true) {
 		if (persist) writePersistedTheme(id);
@@ -131,5 +152,10 @@ export const useShellUiStore = create<ShellUiState>((set) => ({
 				inspectorMode: nextActive,
 			};
 		});
+	},
+
+	setExpandReasoningByDefault(expand) {
+		writePersistedExpandReasoning(expand);
+		set({ expandReasoningByDefault: expand });
 	},
 }));

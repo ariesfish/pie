@@ -115,6 +115,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 	const toggleInspectorModeVisibility = useShellUiStore(
 		(s) => s.toggleInspectorModeVisibility,
 	);
+	const expandReasoningByDefault = useShellUiStore((s) => s.expandReasoningByDefault);
+	const setExpandReasoningByDefault = useShellUiStore((s) => s.setExpandReasoningByDefault);
 
 	const [tab, setTab] = useState<SettingsTab>("general");
 	const [overview, setOverview] = useState<ConfigOverview | null>(null);
@@ -465,6 +467,37 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 											onClick={() => setWebLocale("zh-CN")}
 										>
 											<span>简体中文</span>
+										</button>
+									</div>
+								</section>
+
+								<section className="settings-section">
+									<h3>{t("settings.general.reasoningTitle")}</h3>
+									<p className="connect-tip" style={{ margin: 0 }}>
+										{t("settings.general.reasoningHint")}
+									</p>
+									<div
+										className="seg-track seg-track-inline"
+										role="group"
+										aria-label={t("settings.general.reasoningTitle")}
+									>
+										<button
+											type="button"
+											className={`seg-btn${!expandReasoningByDefault ? " active" : ""}`}
+											aria-pressed={!expandReasoningByDefault}
+											data-testid="settings-reasoning-collapsed"
+											onClick={() => setExpandReasoningByDefault(false)}
+										>
+											<span>{t("settings.general.reasoningCollapsed")}</span>
+										</button>
+										<button
+											type="button"
+											className={`seg-btn${expandReasoningByDefault ? " active" : ""}`}
+											aria-pressed={expandReasoningByDefault}
+											data-testid="settings-reasoning-expanded"
+											onClick={() => setExpandReasoningByDefault(true)}
+										>
+											<span>{t("settings.general.reasoningExpanded")}</span>
 										</button>
 									</div>
 								</section>

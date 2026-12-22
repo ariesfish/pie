@@ -102,6 +102,35 @@ function isAssistantMessageObj(val: unknown): val is AssistantMessage {
 	);
 }
 
+/**
+ * Check whether an assistant message from `session.message.ended` / `session.turn.ended`
+ * has already been committed into `entries` via `session.entry.appended`, preventing
+ * a stale duplicate `liveAssistantFallback` from rendering underneath subsequent turns.
+ */
+function isAssistantAlreadyCommitted(
+	entries: readonly SessionEntry[],
+	msg: AssistantMessage,
+): boolean {
+	for (let i = entries.length - 1; i >= 0; i -= 1) {
+		const entry = entries[i]!;
+		if (!isMessageEntry(entry) || entry.message.role !== "assistant") continue;
+		const committed = entry.message as AssistantMessage;
+		if (
+			typeof msg.timestamp === "number" &&
+			typeof committed.timestamp === "number" &&
+			msg.timestamp === committed.timestamp
+		) {
+			return true;
+		}
+		if (JSON.stringify(committed.content ?? []) === JSON.stringify(msg.content ?? [])) {
+			return true;
+		}
+		// Only compare against the most recent committed assistant message.
+		return false;
+	}
+	return false;
+}
+
 interface SessionState {
 	activeSessionId: string | null;
 	activeWorkspaceId: string | null;
@@ -440,6 +469,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 					isStreaming: true,
 					livePhase: s.livePhase === "tool" || s.livePhase === "responding" ? s.livePhase : "thinking",
 					streamStartedAt: s.streamStartedAt ?? Date.now(),
+					liveAssistantFallback: null,
 					sessionError: null,
 					sessionStatuses: { ...s.sessionStatuses, [activeId]: computeDotStatus(activeId, true) },
 				}));
@@ -452,6 +482,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 						isStreaming: true,
 						livePhase: "thinking",
 						streamStartedAt: s.streamStartedAt ?? Date.now(),
+						liveAssistantFallback: null,
+						streamingText: "",
+						streamingThinking: "",
 					}));
 				}
 				break;
@@ -460,11 +493,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 			case "session.message.ended": {
 				const msg = ev.data.message;
 				if (isAssistantMessageObj(msg)) {
-					set({
-						liveAssistantFallback: msg,
+					set((s) => ({
+						liveAssistantFallback: isAssistantAlreadyCommitted(s.entries, msg) ? null : msg,
 						streamingText: "",
 						streamingThinking: "",
-					});
+					}));
 				}
 				break;
 			}
@@ -472,7 +505,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 			case "session.turn.ended": {
 				const msg = ev.data.message;
 				if (isAssistantMessageObj(msg)) {
-					set({ liveAssistantFallback: msg });
+					set((s) => ({
+						liveAssistantFallback: isAssistantAlreadyCommitted(s.entries, msg)
+							? null
+							: msg,
+					}));
 				}
 				if (effectiveConn) {
 					void get().refreshStats(effectiveConn);
@@ -508,6 +545,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 						isStreaming: true,
 						livePhase: "responding",
 						streamStartedAt: s.streamStartedAt ?? Date.now(),
+						liveAssistantFallback: null,
 						streamingText: s.streamingText + delta,
 					}));
 				} else if (kind === "thinking") {
@@ -515,6 +553,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 						isStreaming: true,
 						livePhase: "thinking",
 						streamStartedAt: s.streamStartedAt ?? Date.now(),
+						liveAssistantFallback: null,
 						streamingThinking: s.streamingThinking + delta,
 					}));
 				}

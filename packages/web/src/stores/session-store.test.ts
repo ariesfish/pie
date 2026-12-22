@@ -219,4 +219,88 @@ describe("@pie/web session-store strict detach/attach, event isolation, and perm
 		expect(useSessionStore.getState().model).toBeNull();
 		expect(useSessionStore.getState().thinkingLevel).toBe("off");
 	});
+
+	it("never resurrects an already-committed turn into liveAssistantFallback during multi-turn tool loops", async () => {
+		const conn = createFakeConn(async (cmd) => {
+			if (cmd === "session.attach") {
+				return { sessionId: "s-loop", presentation: "readwrite", leafId: "e1", runState: "idle" };
+			}
+			if (cmd === "session.stats") {
+				return {
+					sessionId: "s-loop",
+					userMessages: 1,
+					assistantMessages: 1,
+					toolCalls: 1,
+					toolResults: 1,
+					totalMessages: 3,
+					tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 },
+				};
+			}
+			return {};
+		});
+
+		const store = useSessionStore.getState();
+		await store.attachSession(conn as never, { sessionId: "s-loop", workspaceId: "/ws/a" });
+		store.handleEvent({
+			ev: "session.snapshot",
+			seq: 1,
+			data: { snapshot: makeSnapshot("s-loop", "/ws/a", "Run two tool steps") },
+		} as EventEnvelope);
+
+		const turn1Msg = {
+			role: "assistant",
+			timestamp: 1_700_000_000_001,
+			content: [
+				{ type: "thinking", thinking: "Step 1 reasoning" },
+				{ type: "toolCall", id: "tc-1", name: "read", arguments: { path: "a.ts" } },
+			],
+		};
+
+		// Turn 1: message_end -> entry_appended -> tool exec -> turn_end
+		store.handleEvent({
+			ev: "session.message.ended",
+			seq: 2,
+			data: { sessionId: "s-loop", message: turn1Msg },
+		} as EventEnvelope);
+		expect(useSessionStore.getState().liveAssistantFallback).toBeTruthy();
+
+		store.handleEvent({
+			ev: "session.entry.appended",
+			seq: 3,
+			data: {
+				sessionId: "s-loop",
+				leafId: "e2",
+				entry: {
+					id: "e2",
+					parentId: "e1",
+					timestamp: "2026-01-01T00:00:01.000Z",
+					type: "message",
+					message: turn1Msg,
+				},
+			},
+		} as EventEnvelope);
+		expect(useSessionStore.getState().liveAssistantFallback).toBeNull();
+
+		// Turn 1 ends: turn.ended carries turn1Msg again -> MUST NOT resurrect liveAssistantFallback!
+		store.handleEvent({
+			ev: "session.turn.ended",
+			seq: 4,
+			data: { sessionId: "s-loop", message: turn1Msg, toolResults: [] },
+		} as EventEnvelope);
+		expect(useSessionStore.getState().liveAssistantFallback).toBeNull();
+
+		// Turn 2 starts & streams new reasoning -> liveAssistantFallback stays null.
+		store.handleEvent({
+			ev: "session.turn.started",
+			seq: 5,
+			data: { sessionId: "s-loop" },
+		} as EventEnvelope);
+		store.handleEvent({
+			ev: "session.partial.delta",
+			seq: 6,
+			data: { sessionId: "s-loop", kind: "thinking", contentIndex: 0, delta: "Step 2 reasoning" },
+		} as EventEnvelope);
+		expect(useSessionStore.getState().liveAssistantFallback).toBeNull();
+		expect(useSessionStore.getState().streamingThinking).toBe("Step 2 reasoning");
+	});
 });

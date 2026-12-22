@@ -6,6 +6,8 @@ import {
 	FileCode2,
 	Search,
 	ShieldAlert,
+	Sparkles,
+	Terminal,
 	User,
 	Wrench,
 	X,
@@ -137,16 +139,24 @@ function ReasoningBlock({
 	const [open, setOpen] = useState(Boolean(streaming));
 
 	return (
-		<div className="thought-block" data-testid="reasoning-block">
+		<div className={`thought-block${open ? " open" : ""}`} data-testid="reasoning-block">
 			<button
 				type="button"
 				className="thought-head"
 				aria-expanded={open}
 				onClick={() => setOpen((v) => !v)}
 			>
-				{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+				<Sparkles
+					size={12.5}
+					strokeWidth={1.8}
+					className={streaming ? "thought-icon live-pulse" : "thought-icon"}
+					aria-hidden="true"
+				/>
 				<span>{streaming ? t("cockpit.reasoningStreaming") : t("cockpit.reasoning")}</span>
-				{meta ? <span className="chip neutral mono">{meta}</span> : null}
+				{meta ? <span className="thought-meta mono">{meta}</span> : null}
+				<span className="thought-chevron" aria-hidden="true">
+					{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+				</span>
 			</button>
 			{open ? (
 				<div className="thought-body">
@@ -228,58 +238,58 @@ function ToolCard({
 
 	const lowerName = toolName.toLowerCase();
 	const ToolGlyph =
-		lowerName.includes("read") ||
-		lowerName.includes("edit") ||
-		lowerName.includes("write") ||
-		lowerName.includes("file")
-			? FileCode2
-			: lowerName.includes("grep") ||
-				  lowerName.includes("find") ||
-				  lowerName.includes("search") ||
-				  lowerName === "ls"
-				? Search
-				: Wrench;
+		lowerName.includes("bash") || lowerName.includes("exec") || lowerName.includes("shell")
+			? Terminal
+			: lowerName.includes("read") ||
+				  lowerName.includes("edit") ||
+				  lowerName.includes("write") ||
+				  lowerName.includes("file")
+				? FileCode2
+				: lowerName.includes("grep") ||
+					  lowerName.includes("find") ||
+					  lowerName.includes("search") ||
+					  lowerName === "ls"
+					? Search
+					: Wrench;
 
 	return (
-		<div className="tool-card" data-testid={`tool-card-${toolName}`}>
+		<div className={`tool-card status-${status}${expanded ? " expanded" : ""}`} data-testid={`tool-card-${toolName}`}>
 			<button
 				type="button"
 				className="tool-head"
 				aria-expanded={expanded}
 				onClick={() => setExpanded((v) => !v)}
 			>
-				<span className="tool-chevron" aria-hidden="true">
-					{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+				<span className={`tool-icon-badge ${chipClass}`} aria-hidden="true">
+					<ToolGlyph size={13} strokeWidth={1.8} className={status === "running" ? "live-pulse" : undefined} />
 				</span>
-				<span
-					className={`pulse-dot ${status === "running" ? "live-pulse" : status === "error" ? "bad" : "ok"}`}
-					aria-hidden="true"
-				/>
-				<ToolGlyph size={12.5} strokeWidth={1.7} className="tool-glyph" />
 				<span className="tool-name mono">{toolName}</span>
 				<span className="tool-arg mono">{summarizeArgs(args)}</span>
 				{typeof durationMs === "number" ? (
-					<span className="chip neutral mono">{durationMs}ms</span>
+					<span className="tool-duration mono">{durationMs}ms</span>
 				) : null}
 				<span className={`chip ${chipClass} mono`}>{chipText}</span>
+				<span className="tool-chevron" aria-hidden="true">
+					{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+				</span>
 			</button>
 
 			{expanded ? (
 				<div className="tool-body">
 					{Object.keys(args).length > 0 ? (
-						<>
+						<div className="tool-section">
 							<div className="tool-section-label">{t("cockpit.toolArgs")}</div>
 							<pre className="tool-pre mono">{JSON.stringify(args, null, 2)}</pre>
-						</>
+						</div>
 					) : null}
 					{output ? (
-						<>
+						<div className="tool-section">
 							<div className="tool-section-label">{t("cockpit.toolResult")}</div>
 							<pre className="tool-pre mono">{output}</pre>
-						</>
+						</div>
 					) : null}
 					{childCount > 0 ? (
-						<>
+						<div className="tool-section">
 							<div className="tool-section-label">
 								{t("cockpit.toolNested", { count: childCount })}
 							</div>
@@ -321,14 +331,14 @@ function ToolCard({
 												<span className="tool-name mono">{name}</span>
 												<span className="tool-arg mono">{summarizeArgs(subArgs)}</span>
 												{typeof item.durationMs === "number" ? (
-													<span className="chip neutral mono">{item.durationMs}ms</span>
+													<span className="tool-duration mono">{item.durationMs}ms</span>
 												) : null}
 											</div>
 										</div>
 									);
 								})}
 							</div>
-						</>
+						</div>
 					) : null}
 				</div>
 			) : null}
@@ -836,7 +846,9 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 									>
 										<div className="user-msg-head">
 											<span className="user-msg-badge">
-												<User size={11.5} strokeWidth={2} />
+												<span className="user-msg-avatar" aria-hidden="true">
+													<User size={11} strokeWidth={2.1} />
+												</span>
 												<span>{t("cockpit.youLabel")}</span>
 											</span>
 										</div>
@@ -879,7 +891,9 @@ export function CockpitView({ onSlashCommand }: CockpitViewProps = {}) {
 							<div className="user-msg" data-testid="user-message-pending">
 								<div className="user-msg-head">
 									<span className="user-msg-badge">
-										<User size={11.5} strokeWidth={2} />
+										<span className="user-msg-avatar" aria-hidden="true">
+											<User size={11} strokeWidth={2.1} />
+										</span>
 										<span>{t("cockpit.youLabel")}</span>
 									</span>
 								</div>

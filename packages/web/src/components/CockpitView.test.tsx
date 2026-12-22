@@ -102,4 +102,40 @@ describe("CockpitView streaming, tools, permissions, and Command-Dock controls",
 			decision: "allow",
 		});
 	});
+
+	it("opens custom model and thinking popover pickers and dispatches selections cleanly", () => {
+		useDaemonStore.setState({
+			status: "connected",
+			conn: { request: requestMock } as never,
+			modelsByWorkspace: {
+				"/ws/a": [
+					{ provider: "anthropic", id: "claude-sonnet-4", name: "Claude Sonnet 4", contextWindow: 200000 },
+					{ provider: "openai", id: "gpt-4.1", name: "GPT-4.1", contextWindow: 128000 },
+				],
+			},
+		});
+		render(<CockpitView />);
+
+		// Model custom picker opens, displays provider-grouped options, and dispatches model.set.
+		fireEvent.click(screen.getByTestId("dock-model-select"));
+		expect(screen.getByTestId("dock-model-menu")).toBeTruthy();
+		fireEvent.click(screen.getByTestId("dock-model-option-openai-gpt-4.1"));
+		expect(screen.queryByTestId("dock-model-menu")).toBeNull();
+		expect(requestMock).toHaveBeenCalledWith("model.set", {
+			sessionId: "s-1",
+			model: { provider: "openai", id: "gpt-4.1", name: "GPT-4.1", contextWindow: 128000 },
+			persist: true,
+		});
+
+		// Thinking custom picker opens and dispatches thinking.set.
+		fireEvent.click(screen.getByTestId("dock-thinking-select"));
+		expect(screen.getByTestId("dock-thinking-menu")).toBeTruthy();
+		fireEvent.click(screen.getByTestId("dock-thinking-option-high"));
+		expect(screen.queryByTestId("dock-thinking-menu")).toBeNull();
+		expect(requestMock).toHaveBeenCalledWith("thinking.set", {
+			sessionId: "s-1",
+			level: "high",
+			persist: true,
+		});
+	});
 });

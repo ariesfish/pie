@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { GitBranch, Sparkles } from "lucide-react";
+import {
+	ArrowUpRight,
+	Compass,
+	FileText,
+	FlaskConical,
+	GitBranch,
+	GitPullRequest,
+	Sparkles,
+} from "lucide-react";
 import type { ModelRef, ThinkingLevel } from "@pie/protocol";
 
 import { mergeSlashCommands, type ParsedSlashInput } from "../lib/slash-commands";
@@ -63,6 +71,7 @@ export function LaunchpadView({
 	const cards = [
 		{
 			id: "review",
+			Icon: GitPullRequest,
 			title: t("launchpad.cards.reviewTitle"),
 			tag: t("launchpad.cards.reviewTag"),
 			desc: t("launchpad.cards.reviewDesc"),
@@ -70,6 +79,7 @@ export function LaunchpadView({
 		},
 		{
 			id: "test",
+			Icon: FlaskConical,
 			title: t("launchpad.cards.testTitle"),
 			tag: t("launchpad.cards.testTag"),
 			desc: t("launchpad.cards.testDesc"),
@@ -77,6 +87,7 @@ export function LaunchpadView({
 		},
 		{
 			id: "explore",
+			Icon: Compass,
 			title: t("launchpad.cards.exploreTitle"),
 			tag: t("launchpad.cards.exploreTag"),
 			desc: t("launchpad.cards.exploreDesc"),
@@ -84,6 +95,7 @@ export function LaunchpadView({
 		},
 		{
 			id: "docs",
+			Icon: FileText,
 			title: t("launchpad.cards.docsTitle"),
 			tag: t("launchpad.cards.docsTag"),
 			desc: t("launchpad.cards.docsDesc"),
@@ -117,25 +129,31 @@ export function LaunchpadView({
 			<div className="launchpad-canvas dot-bg">
 				<div className="launchpad-inner">
 					<div className="launch-badge mono">
-						<span className="pulse-dot ok" />
-						<span>{workspaceName ?? t("topbar.noWorkspace")}</span>
+						<span className="launch-badge-seg">
+							<span className="pulse-dot ok" aria-hidden="true" />
+							<span>{workspaceName ?? t("topbar.noWorkspace")}</span>
+						</span>
 						{branch ? (
 							<>
-								<span>·</span>
-								<span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-									<GitBranch size={11} />
-									{branch}
+								<span className="launch-sep" aria-hidden="true" />
+								<span className="launch-badge-seg">
+									<GitBranch size={12} aria-hidden="true" />
+									<span>{branch}</span>
 								</span>
 							</>
 						) : null}
-						<span>·</span>
-						<span>{t("launchpad.skillsCount", { count: skillsCount })}</span>
-						<span>·</span>
-						<span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-							<Sparkles size={11} />
-							{selectedModel
-								? selectedModel.name || selectedModel.id
-								: t("launchpad.modelsCount", { count: models.length })}
+						<span className="launch-sep" aria-hidden="true" />
+						<span className="launch-badge-seg">
+							{t("launchpad.skillsCount", { count: skillsCount })}
+						</span>
+						<span className="launch-sep" aria-hidden="true" />
+						<span className="launch-badge-seg">
+							<Sparkles size={12} aria-hidden="true" />
+							<span>
+								{selectedModel
+									? selectedModel.name || selectedModel.id
+									: t("launchpad.modelsCount", { count: models.length })}
+							</span>
 						</span>
 					</div>
 
@@ -147,22 +165,33 @@ export function LaunchpadView({
 					</div>
 
 					<div className="mission-grid">
-						{cards.map((card) => (
-							<button
-								key={card.id}
-								type="button"
-								className="mission-card"
-								data-testid={`launchpad-card-${card.id}`}
-								disabled={!workspaceId || launching}
-								onClick={() => void runLaunch(card.prompt)}
-							>
-								<div className="mission-top">
-									<span>{card.title}</span>
-									<span className="mission-tag mono">{card.tag}</span>
-								</div>
-								<span className="mission-desc">{card.desc}</span>
-							</button>
-						))}
+						{cards.map((card) => {
+							const Icon = card.Icon;
+							return (
+								<button
+									key={card.id}
+									type="button"
+									className="mission-card"
+									data-testid={`launchpad-card-${card.id}`}
+									disabled={!workspaceId || launching}
+									onClick={() => void runLaunch(card.prompt)}
+								>
+									<div className="mission-top">
+										<span className="mission-title-group">
+											<span className="mission-icon-badge" aria-hidden="true">
+												<Icon size={14} strokeWidth={1.8} />
+											</span>
+											<span>{card.title}</span>
+										</span>
+										<span className="mission-top-right">
+											<span className="mission-tag mono">{card.tag}</span>
+											<ArrowUpRight size={14} className="mission-arrow" aria-hidden="true" />
+										</span>
+									</div>
+									<span className="mission-desc">{card.desc}</span>
+								</button>
+							);
+						})}
 					</div>
 				</div>
 			</div>

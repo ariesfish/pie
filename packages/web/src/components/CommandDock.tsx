@@ -1,14 +1,29 @@
 import {
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 	type ChangeEvent,
 	type ClipboardEvent,
 	type KeyboardEvent,
+	type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Clock, Paperclip, Send, Square, Trash2, X, Zap } from "lucide-react";
+import {
+	ArrowUp,
+	Check,
+	ChevronDown,
+	Clock,
+	Cpu,
+	Paperclip,
+	Search,
+	Square,
+	Trash2,
+	X,
+	Zap,
+} from "lucide-react";
 import type { ContextUsage, ModelCatalogItem, ModelRef, ThinkingLevel } from "@pie/protocol";
 
 import {
@@ -57,6 +72,36 @@ const THINKING_LEVELS: readonly ThinkingLevel[] = [
 	"high",
 	"xhigh",
 ];
+
+const THINKING_BAR_COUNT: Record<ThinkingLevel, number> = {
+	off: 0,
+	minimal: 1,
+	low: 2,
+	medium: 3,
+	high: 4,
+	xhigh: 5,
+	max: 5,
+};
+
+function EffortBars({ level }: { level: ThinkingLevel }) {
+	const active = THINKING_BAR_COUNT[level] ?? 0;
+	return (
+		<span className="effort-bars" aria-hidden="true">
+			{[1, 2, 3, 4, 5].map((n) => (
+				<span
+					key={n}
+					className={`effort-bar${n <= active ? " on" : ""}`}
+					style={{ height: 4 + n * 2 }}
+				/>
+			))}
+		</span>
+	);
+}
+
+function fmtCtxShort(n?: number): string | null {
+	if (!n || !Number.isFinite(n)) return null;
+	return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
+}
 
 function fileToAttachment(file: File): Promise<ImageAttachment | null> {
 	return new Promise((resolve) => {
@@ -109,8 +154,27 @@ export function CommandDock({
 	const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
 	const [slashDismissed, setSlashDismissed] = useState(false);
 	const [slashIdx, setSlashIdx] = useState(0);
+
+	// Custom accessible popover state (replaces raw OS <select> controls)
+	const [modelMenuOpen, setModelMenuOpen] = useState(false);
+	const [modelMenuPos, setModelMenuPos] = useState<{ bottom: number; left: number } | null>(null);
+	const [modelFilter, setModelFilter] = useState("");
+	const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
+	const [thinkingMenuPos, setThinkingMenuPos] = useState<{ bottom: number; left: number } | null>(
+		null,
+	);
+
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+	const modelAnchorRef = useRef<HTMLDivElement | null>(null);
+	const modelTriggerRef = useRef<HTMLButtonElement | null>(null);
+	const modelMenuRef = useRef<HTMLDivElement | null>(null);
+	const modelSearchRef = useRef<HTMLInputElement | null>(null);
+	const modelOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+	const thinkingAnchorRef = useRef<HTMLDivElement | null>(null);
+	const thinkingTriggerRef = useRef<HTMLButtonElement | null>(null);
+	const thinkingMenuRef = useRef<HTMLDivElement | null>(null);
+	const thinkingOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
 	const canSubmit = !disabled && (draft.trim().length > 0 || attachments.length > 0);
 	const queuedTotal = (queues?.steering.length ?? 0) + (queues?.followUp.length ?? 0);
@@ -126,15 +190,149 @@ export function CommandDock({
 		setSlashIdx(0);
 	}, [slashQuery]);
 
-	const modelsByProvider = useMemo(() => {
+	const filteredModelsByProvider = useMemo(() => {
+		const needle = modelFilter.trim().toLowerCase();
 		const groups = new Map<string, ModelCatalogItem[]>();
 		for (const m of models) {
+			if (
+				needle &&
+				!m.id.toLowerCase().includes(needle) &&
+				!(m.name ?? "").toLowerCase().includes(needle) &&
+				!m.provider.toLowerCase().includes(needle)
+			) {
+				continue;
+			}
 			const list = groups.get(m.provider) ?? [];
 			list.push(m);
 			groups.set(m.provider, list);
 		}
 		return [...groups.entries()];
-	}, [models]);
+	}, [models, modelFilter]);
+
+	useLayoutEffect(() => {
+		if (!modelMenuOpen) {
+			setModelMenuPos(null);
+			return;
+		}
+		const syncPos = () => {
+			const rect = modelTriggerRef.current?.getBoundingClientRect();
+			if (!rect) return;
+			const maxLeft = Math.max(8, window.innerWidth - 308);
+			setModelMenuPos({
+				bottom: Math.max(8, window.innerHeight - rect.top + 8),
+				left: Math.min(Math.max(8, rect.left), maxLeft),
+			});
+		};
+		syncPos();
+		window.addEventListener("resize", syncPos);
+		return () => window.removeEventListener("resize", syncPos);
+	}, [modelMenuOpen]);
+
+	useLayoutEffect(() => {
+		if (!thinkingMenuOpen) {
+			setThinkingMenuPos(null);
+			return;
+		}
+		const syncPos = () => {
+			const rect = thinkingTriggerRef.current?.getBoundingClientRect();
+			if (!rect) return;
+			const maxLeft = Math.max(8, window.innerWidth - 228);
+			setThinkingMenuPos({
+				bottom: Math.max(8, window.innerHeight - rect.top + 8),
+				left: Math.min(Math.max(8, rect.left), maxLeft),
+			});
+		};
+		syncPos();
+		window.addEventListener("resize", syncPos);
+		return () => window.removeEventListener("resize", syncPos);
+	}, [thinkingMenuOpen]);
+
+	// Close custom pickers on outside click, iframe focus blur, or Escape
+	useEffect(() => {
+		if (!modelMenuOpen && !thinkingMenuOpen) return;
+		const onDown = (ev: MouseEvent) => {
+			const target = ev.target as Node;
+			if (
+				modelMenuOpen &&
+				!modelAnchorRef.current?.contains(target) &&
+				!modelMenuRef.current?.contains(target)
+			) {
+				setModelMenuOpen(false);
+			}
+			if (
+				thinkingMenuOpen &&
+				!thinkingAnchorRef.current?.contains(target) &&
+				!thinkingMenuRef.current?.contains(target)
+			) {
+				setThinkingMenuOpen(false);
+			}
+		};
+		const onKey = (ev: globalThis.KeyboardEvent) => {
+			if (ev.key === "Escape") {
+				if (modelMenuOpen) {
+					setModelMenuOpen(false);
+					modelTriggerRef.current?.focus();
+				}
+				if (thinkingMenuOpen) {
+					setThinkingMenuOpen(false);
+					thinkingTriggerRef.current?.focus();
+				}
+			}
+		};
+		const onBlur = () => {
+			setModelMenuOpen(false);
+			setThinkingMenuOpen(false);
+		};
+		window.addEventListener("mousedown", onDown);
+		window.addEventListener("keydown", onKey);
+		window.addEventListener("blur", onBlur);
+		return () => {
+			window.removeEventListener("mousedown", onDown);
+			window.removeEventListener("keydown", onKey);
+			window.removeEventListener("blur", onBlur);
+		};
+	}, [modelMenuOpen, thinkingMenuOpen]);
+
+	useEffect(() => {
+		if (modelMenuOpen) {
+			setModelFilter("");
+			window.setTimeout(() => {
+				if (models.length > 6) modelSearchRef.current?.focus();
+				else modelOptionRefs.current.find((el) => el !== null)?.focus();
+			}, 0);
+		}
+	}, [modelMenuOpen, models.length]);
+
+	useEffect(() => {
+		if (thinkingMenuOpen) {
+			const activeIdx = Math.max(0, THINKING_LEVELS.indexOf(thinkingLevel));
+			window.setTimeout(() => {
+				thinkingOptionRefs.current[activeIdx]?.focus();
+			}, 0);
+		}
+	}, [thinkingMenuOpen, thinkingLevel]);
+
+	const handleMenuNav = (
+		ev: ReactKeyboardEvent<HTMLDivElement>,
+		refs: Array<HTMLButtonElement | null>,
+	) => {
+		const items = refs.filter((el): el is HTMLButtonElement => el !== null);
+		if (items.length === 0) return;
+		const idx = items.findIndex((el) => el === document.activeElement);
+		if (ev.key === "ArrowDown") {
+			ev.preventDefault();
+			items[(idx + 1 + items.length) % items.length]?.focus();
+		} else if (ev.key === "ArrowUp") {
+			ev.preventDefault();
+			items[(idx - 1 + items.length) % items.length]?.focus();
+		} else if (ev.key === "Home") {
+			ev.preventDefault();
+			items[0]?.focus();
+		} else if (ev.key === "End") {
+			ev.preventDefault();
+			items[items.length - 1]?.focus();
+		}
+	};
 
 	const consumePayload = () => {
 		const message = draft.trim();
@@ -265,7 +463,15 @@ export function CommandDock({
 				: null,
 		[currentModel, models],
 	);
-	const modelKey = currentModel ? `${currentModel.provider}::${currentModel.id}` : "";
+	const modelDisplayLabel =
+		matchedCatalogModel?.name ||
+		matchedCatalogModel?.id ||
+		currentModel?.name ||
+		currentModel?.id ||
+		t("dock.defaultModel");
+	const modelPickerDisabled = disabled || !onSelectModel || models.length === 0;
+	const thinkingPickerDisabled = disabled || !onSelectThinking;
+
 	const hasCtxPercent =
 		contextUsage?.percent !== null && contextUsage?.percent !== undefined;
 	const ctxPct = hasCtxPercent
@@ -279,10 +485,12 @@ export function CommandDock({
 			: ctxWindowTotal
 				? `${t("dock.contextMeterLabel")}: 0% (0 / ${fmtTok(ctxWindowTotal)} tokens)`
 				: `${t("dock.contextMeterLabel")}: ${ctxPct}%`;
-	const ringRadius = 9.5;
+	const ringRadius = 8.5;
 	const ringCircumference = 2 * Math.PI * ringRadius;
 	const ringDashOffset = ringCircumference * (1 - ctxPct / 100);
 	const ringToneClass = ctxPct >= 90 ? "bad" : ctxPct >= 75 ? "warn" : "normal";
+
+	let flatModelOptionIdx = 0;
 
 	return (
 		<div className="dock-wrap">
@@ -338,8 +546,8 @@ export function CommandDock({
 										className="code-copy"
 										onClick={() => void onClearQueues()}
 									>
-										<Trash2 size={11} style={{ verticalAlign: -1, marginRight: 4 }} />
-										{t("dock.clearQueue")}
+										<Trash2 size={12} aria-hidden="true" />
+										<span>{t("dock.clearQueue")}</span>
 									</button>
 								) : null}
 							</div>
@@ -362,7 +570,7 @@ export function CommandDock({
 						<div className="dock-attachments">
 							{attachments.map((att) => (
 								<span key={att.id} className="att-chip">
-									<img src={att.previewUrl} alt={att.name} />
+									<img src={att.previewUrl} alt={att.name} width={22} height={22} />
 									<span className="mono">{att.name}</span>
 									<button
 										type="button"
@@ -372,7 +580,7 @@ export function CommandDock({
 											setAttachments((prev) => prev.filter((item) => item.id !== att.id))
 										}
 									>
-										<X size={11} />
+										<X size={12} />
 									</button>
 								</span>
 							))}
@@ -410,67 +618,195 @@ export function CommandDock({
 							/>
 							<button
 								type="button"
-								className="icon-btn"
+								className="icon-btn dock-icon-btn"
 								aria-label={t("dock.attachImage")}
 								title={t("dock.attachImage")}
 								disabled={disabled}
 								onClick={() => fileInputRef.current?.click()}
 							>
-								<Paperclip size={14} strokeWidth={1.6} />
+								<Paperclip size={14} strokeWidth={1.7} />
 							</button>
 
-							<select
-								className="dock-select dock-model-select"
-								aria-label={t("dock.modelLabel")}
-								title={matchedCatalogModel?.name || currentModel?.name || currentModel?.id || t("dock.modelLabel")}
-								data-testid="dock-model-select"
-								value={modelKey}
-								disabled={disabled || !onSelectModel || models.length === 0}
-								onChange={(e) => {
-									const [provider, id] = e.target.value.split("::");
-									if (provider && id && onSelectModel) {
-										const found = models.find((m) => m.provider === provider && m.id === id);
-										onSelectModel(found ?? { provider, id });
-									}
-								}}
-							>
-								{!modelKey ? (
-									<option value="">{t("dock.defaultModel")}</option>
-								) : null}
-								{currentModel && !matchedCatalogModel ? (
-									<option value={modelKey}>
-										{currentModel.name || currentModel.id}
-									</option>
-								) : null}
-								{modelsByProvider.map(([provider, items]) => (
-									<optgroup key={provider} label={provider}>
-										{items.map((m) => {
-											const k = `${m.provider}::${m.id}`;
-											return (
-												<option key={k} value={k}>
-													{m.name || m.id}
-												</option>
-											);
-										})}
-									</optgroup>
-								))}
-							</select>
+							<span className="dock-divider" aria-hidden="true" />
 
-							<select
-								className="dock-select dock-thinking-select mono"
-								aria-label={t("dock.thinkingLabel")}
-								title={t("dock.thinkingLabel")}
-								data-testid="dock-thinking-select"
-								value={thinkingLevel}
-								disabled={disabled || !onSelectThinking}
-								onChange={(e) => onSelectThinking?.(e.target.value as ThinkingLevel)}
-							>
-								{THINKING_LEVELS.map((lvl) => (
-									<option key={lvl} value={lvl}>
-										{lvl}
-									</option>
-								))}
-							</select>
+							{/* Custom Accessible Model Popover Picker */}
+							<div className="picker-anchor" ref={modelAnchorRef}>
+								<button
+									ref={modelTriggerRef}
+									type="button"
+									className={`dock-picker-btn dock-model-btn${modelMenuOpen ? " open" : ""}`}
+									aria-label={`${t("dock.modelLabel")}: ${modelDisplayLabel}`}
+									aria-haspopup="listbox"
+									aria-expanded={modelMenuOpen}
+									title={modelDisplayLabel}
+									data-testid="dock-model-select"
+									disabled={modelPickerDisabled}
+									onClick={() => {
+										setThinkingMenuOpen(false);
+										setModelMenuOpen((v) => !v);
+									}}
+								>
+									<Cpu size={13} strokeWidth={1.7} className="picker-lead-icon" aria-hidden="true" />
+									<span className="dock-picker-label">{modelDisplayLabel}</span>
+									<ChevronDown size={13} strokeWidth={1.7} className="picker-caret" aria-hidden="true" />
+								</button>
+
+								{modelMenuOpen && !modelPickerDisabled && typeof document !== "undefined"
+									? createPortal(
+											<div
+												ref={modelMenuRef}
+												className="picker-popover picker-popover-portal picker-popover-wide"
+												style={
+													modelMenuPos
+														? { bottom: modelMenuPos.bottom, left: modelMenuPos.left }
+														: { bottom: 64, left: 16 }
+												}
+												role="listbox"
+												aria-label={t("dock.modelLabel")}
+												data-testid="dock-model-menu"
+												onKeyDown={(e) => handleMenuNav(e, modelOptionRefs.current)}
+											>
+												{models.length > 6 ? (
+													<div className="picker-search-row">
+														<Search size={13} strokeWidth={1.7} aria-hidden="true" />
+														<input
+															ref={modelSearchRef}
+															type="text"
+															value={modelFilter}
+															onChange={(e) => setModelFilter(e.target.value)}
+															placeholder={t("dock.filterModels")}
+															aria-label={t("dock.filterModels")}
+														/>
+													</div>
+												) : null}
+												<div className="picker-scroll">
+													{filteredModelsByProvider.length === 0 ? (
+														<div className="side-empty">{t("dock.noModels")}</div>
+													) : (
+														filteredModelsByProvider.map(([provider, items]) => (
+															<div key={provider} className="picker-group">
+																<div className="picker-group-head mono">{provider}</div>
+																{items.map((m) => {
+																	const idx = flatModelOptionIdx++;
+																	const selected =
+																		currentModel?.provider === m.provider &&
+																		currentModel?.id === m.id;
+																	const ctx = fmtCtxShort(m.contextWindow);
+																	return (
+																		<button
+																			key={`${m.provider}::${m.id}`}
+																			ref={(el) => {
+																				modelOptionRefs.current[idx] = el;
+																			}}
+																			type="button"
+																			role="option"
+																			aria-selected={selected}
+																			data-testid={`dock-model-option-${m.provider}-${m.id}`}
+																			className={`picker-option${selected ? " active" : ""}`}
+																			onClick={() => {
+																				onSelectModel?.(m);
+																				setModelMenuOpen(false);
+																				modelTriggerRef.current?.focus();
+																			}}
+																		>
+																			<span className="picker-option-main">
+																				<span className="picker-option-title">
+																					{m.name || m.id}
+																				</span>
+																			</span>
+																			<span className="picker-option-meta">
+																				{ctx ? <span className="kbd-hint mono">{ctx}</span> : null}
+																				{selected ? <Check size={13} strokeWidth={2.1} /> : null}
+																			</span>
+																		</button>
+																	);
+																})}
+															</div>
+														))
+													)}
+												</div>
+											</div>,
+											document.body,
+										)
+									: null}
+							</div>
+
+							{/* Custom Accessible Thinking Effort Popover Picker */}
+							<div className="picker-anchor" ref={thinkingAnchorRef}>
+								<button
+									ref={thinkingTriggerRef}
+									type="button"
+									className={`dock-picker-btn dock-thinking-btn${thinkingMenuOpen ? " open" : ""}`}
+									aria-label={`${t("dock.thinkingLabel")}: ${thinkingLevel}`}
+									aria-haspopup="listbox"
+									aria-expanded={thinkingMenuOpen}
+									title={`${t("dock.thinkingLabel")}: ${t(`dock.thinkingLevels.${thinkingLevel}`)}`}
+									data-testid="dock-thinking-select"
+									disabled={thinkingPickerDisabled}
+									onClick={() => {
+										setModelMenuOpen(false);
+										setThinkingMenuOpen((v) => !v);
+									}}
+								>
+									<EffortBars level={thinkingLevel} />
+									<span className="dock-picker-label mono">
+										{t(`dock.thinkingLevels.${thinkingLevel}`)}
+									</span>
+									<ChevronDown size={13} strokeWidth={1.7} className="picker-caret" aria-hidden="true" />
+								</button>
+
+								{thinkingMenuOpen && !thinkingPickerDisabled && typeof document !== "undefined"
+									? createPortal(
+											<div
+												ref={thinkingMenuRef}
+												className="picker-popover picker-popover-portal"
+												style={
+													thinkingMenuPos
+														? { bottom: thinkingMenuPos.bottom, left: thinkingMenuPos.left }
+														: { bottom: 64, left: 16 }
+												}
+												role="listbox"
+												aria-label={t("dock.thinkingLabel")}
+												data-testid="dock-thinking-menu"
+												onKeyDown={(e) => handleMenuNav(e, thinkingOptionRefs.current)}
+											>
+												{THINKING_LEVELS.map((lvl, idx) => {
+													const selected = lvl === thinkingLevel;
+													return (
+														<button
+															key={lvl}
+															ref={(el) => {
+																thinkingOptionRefs.current[idx] = el;
+															}}
+															type="button"
+															role="option"
+															aria-selected={selected}
+															data-testid={`dock-thinking-option-${lvl}`}
+															className={`picker-option${selected ? " active" : ""}`}
+															onClick={() => {
+																onSelectThinking?.(lvl);
+																setThinkingMenuOpen(false);
+																thinkingTriggerRef.current?.focus();
+															}}
+														>
+															<span className="menu-item-left">
+																<EffortBars level={lvl} />
+																<span className="picker-option-title">
+																	{t(`dock.thinkingLevels.${lvl}`)}
+																</span>
+															</span>
+															<span className="picker-option-meta">
+																<span className="metric-label mono">{lvl}</span>
+																{selected ? <Check size={13} strokeWidth={2.1} /> : null}
+															</span>
+														</button>
+													);
+												})}
+											</div>,
+											document.body,
+										)
+									: null}
+							</div>
 
 							{showContextRing ? (
 								<span
@@ -485,8 +821,8 @@ export function CommandDock({
 								>
 									<svg
 										className="ctx-ring-svg"
-										width="22"
-										height="22"
+										width="20"
+										height="20"
 										viewBox="0 0 24 24"
 										aria-hidden="true"
 									>
@@ -520,7 +856,7 @@ export function CommandDock({
 											data-testid="dock-stop-btn"
 											onClick={() => void onAbort()}
 										>
-											<Square size={11} fill="currentColor" />
+											<Square size={11} fill="currentColor" aria-hidden="true" />
 											<span>{t("dock.stop")}</span>
 										</button>
 									) : null}
@@ -531,7 +867,7 @@ export function CommandDock({
 										disabled={!canSubmit || !onSteer}
 										onClick={triggerPrimary}
 									>
-										<Zap size={12} />
+										<Zap size={12} aria-hidden="true" />
 										<span>{t("dock.steer")}</span>
 									</button>
 									<button
@@ -541,7 +877,7 @@ export function CommandDock({
 										disabled={!canSubmit || !onFollowUp}
 										onClick={triggerFollowUp}
 									>
-										<Clock size={12} />
+										<Clock size={12} aria-hidden="true" />
 										<span>{t("dock.followUp")}</span>
 									</button>
 								</>
@@ -553,8 +889,8 @@ export function CommandDock({
 									disabled={!canSubmit}
 									onClick={triggerPrimary}
 								>
-									<Send size={12} strokeWidth={2} />
 									<span>{t("dock.send")}</span>
+									<ArrowUp size={13} strokeWidth={2.2} aria-hidden="true" />
 								</button>
 							)}
 						</div>

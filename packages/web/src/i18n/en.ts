@@ -210,6 +210,8 @@ export const en = {
 			clean: "Working tree is clean.",
 			viewAllDiff: "View all changes",
 			loading: "Checking git status…",
+			reposCount: "{{count}} repos",
+			viewRepoDiff: "View changes in {{repo}}",
 		},
 		tree: {
 			noSession: "Open a session tab to inspect its session tree.",

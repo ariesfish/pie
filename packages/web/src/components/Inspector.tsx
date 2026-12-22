@@ -6,6 +6,8 @@ import {
 	ChevronRight,
 	FileText,
 	Folder,
+	GitBranch,
+	GitCompare,
 	GitFork,
 	Package,
 	RefreshCw,
@@ -177,7 +179,7 @@ export function FilesInspectorPanel({
 	);
 }
 
-/* ---------- 2. Git (Changes) ---------- */
+/* ---------- 2. Git (Changes — single repo or 2-level nested multi-repo scan) ---------- */
 export function GitInspectorPanel({
 	onOpenChanges,
 }: {
@@ -190,6 +192,7 @@ export function GitInspectorPanel({
 
 	const [git, setGit] = useState<GitStatusResult | null>(null);
 	const [loading, setLoading] = useState(false);
+	const [repoExpanded, setRepoExpanded] = useState<Record<string, boolean>>({});
 
 	const loadStatus = useCallback(async () => {
 		if (!conn || !workspaceId) return;
@@ -205,6 +208,7 @@ export function GitInspectorPanel({
 	}, [conn, workspaceId]);
 
 	useEffect(() => {
+		setRepoExpanded({});
 		void loadStatus();
 	}, [loadStatus]);
 
@@ -219,6 +223,173 @@ export function GitInspectorPanel({
 	if (!workspaceId) return <div className="side-empty">{t("inspector.files.noWorkspace")}</div>;
 	if (loading && !git) return <div className="side-empty">{t("inspector.git.loading")}</div>;
 	if (!git || !git.repoRoot) return <div className="side-empty">{t("inspector.git.notRepo")}</div>;
+
+	const repos = git.repos ?? [];
+	const isMultiRepo =
+		repos.length > 1 || (repos.length === 1 && repos[0]!.relativePath !== ".");
+
+	const renderEntryRow = (
+		entry: GitStatusResult["entries"][number],
+		displayPath: string,
+	) => {
+		const code = entry.untracked
+			? "?"
+			: entry.worktree !== " " && entry.worktree !== "."
+				? entry.worktree
+				: entry.index;
+		const cls =
+			code === "?" || code === "A"
+				? "add"
+				: code === "D"
+					? "del"
+					: "mod";
+		return (
+			<button
+				key={entry.path}
+				type="button"
+				className="fs-row"
+				data-testid={`git-entry-${entry.path}`}
+				onClick={() => onOpenChanges(workspaceId, workspaceName, entry.path)}
+				title={entry.path}
+			>
+				<span className={`git-badge mono ${cls}`}>{code}</span>
+				<span className="fs-name mono">{displayPath}</span>
+			</button>
+		);
+	};
+
+	if (isMultiRepo) {
+		const entriesByRepo = new Map<string, GitStatusResult["entries"]>();
+		for (const entry of git.entries) {
+			const key = entry.repoPath ?? ".";
+			const list = entriesByRepo.get(key) ?? [];
+			list.push(entry);
+			entriesByRepo.set(key, list);
+		}
+		// Surface dirty repos first, then sort alphabetically by relative path.
+		const sortedRepos = [...repos].sort((a, b) => {
+			const dirtyDiff = Number(b.entryCount > 0) - Number(a.entryCount > 0);
+			if (dirtyDiff !== 0) return dirtyDiff;
+			return a.relativePath.localeCompare(b.relativePath);
+		});
+
+		return (
+			<div className="insp-list" data-testid="inspector-panel-changes" style={{ gap: 8 }}>
+				<div className="insp-toolbar">
+					<span className="metric-label mono">
+						{t("inspector.git.reposCount", { count: repos.length })}
+					</span>
+					<div className="banner-actions">
+						{git.entries.length > 0 ? (
+							<button
+								type="button"
+								className="mini-btn"
+								data-testid="git-view-all-diff"
+								onClick={() => onOpenChanges(workspaceId, workspaceName)}
+							>
+								{t("inspector.git.viewAllDiff")}
+							</button>
+						) : null}
+						<button
+							type="button"
+							className="mini-btn"
+							aria-label={t("inspector.refresh")}
+							onClick={() => void loadStatus()}
+						>
+							<RefreshCw size={12} />
+						</button>
+					</div>
+				</div>
+
+				<div className="collapse-group-list">
+					{sortedRepos.map((repo) => {
+						const repoEntries = entriesByRepo.get(repo.relativePath) ?? [];
+						const isOpen = repoExpanded[repo.relativePath] ?? repo.entryCount > 0;
+						const repoLabel =
+							repo.relativePath === "." ? workspaceName : repo.relativePath;
+						return (
+							<div
+								key={repo.relativePath}
+								className="collapse-group"
+								data-testid={`git-repo-${repo.relativePath}`}
+							>
+								<div className="git-repo-head">
+									<button
+										type="button"
+										className="git-repo-toggle"
+										aria-expanded={isOpen}
+										onClick={() =>
+											setRepoExpanded((prev) => ({
+												...prev,
+												[repo.relativePath]: !isOpen,
+											}))
+										}
+										title={repo.repoRoot}
+									>
+										{isOpen ? (
+											<ChevronDown size={13} className="fs-chevron" aria-hidden="true" />
+										) : (
+											<ChevronRight size={13} className="fs-chevron" aria-hidden="true" />
+										)}
+										<span className="git-repo-name mono">{repoLabel}</span>
+									</button>
+									<span className="git-repo-meta">
+										{repo.branch ? (
+											<span className="git-repo-branch mono" title={repo.branch}>
+												<GitBranch size={11} aria-hidden="true" />
+												<span>{repo.branch}</span>
+											</span>
+										) : null}
+										<span
+											className={`chip mono ${repo.entryCount > 0 ? "warn" : "neutral"}`}
+										>
+											{repo.entryCount}
+										</span>
+										{repo.entryCount > 0 ? (
+											<button
+												type="button"
+												className="icon-btn git-repo-diff-btn"
+												aria-label={t("inspector.git.viewRepoDiff", { repo: repoLabel })}
+												title={t("inspector.git.viewRepoDiff", { repo: repoLabel })}
+												data-testid={`git-repo-diff-${repo.relativePath}`}
+												onClick={() =>
+													onOpenChanges(
+														workspaceId,
+														workspaceName,
+														repo.relativePath === "." ? undefined : repo.relativePath,
+													)
+												}
+											>
+												<GitCompare size={12.5} strokeWidth={1.7} aria-hidden="true" />
+											</button>
+										) : null}
+									</span>
+								</div>
+
+								{isOpen ? (
+									<div className="collapse-group-body">
+										{repoEntries.length === 0 ? (
+											<div className="side-empty">{t("inspector.git.clean")}</div>
+										) : (
+											repoEntries.map((entry) => {
+												const prefix =
+													repo.relativePath === "." ? "" : `${repo.relativePath}/`;
+												const displayPath =
+													prefix && entry.path.startsWith(prefix)
+														? entry.path.slice(prefix.length)
+														: entry.path;
+												return renderEntryRow(entry, displayPath);
+											})
+										)}
+									</div>
+								) : null}
+							</div>
+						);
+					})}
+				</div>
+			</div>
+		);
+	}
 
 	return (
 		<div className="insp-list" data-testid="inspector-panel-changes">
@@ -249,32 +420,7 @@ export function GitInspectorPanel({
 			{git.entries.length === 0 ? (
 				<div className="side-empty">{t("inspector.git.clean")}</div>
 			) : (
-				git.entries.map((entry) => {
-					const code = entry.untracked
-						? "?"
-						: entry.worktree !== " " && entry.worktree !== "."
-							? entry.worktree
-							: entry.index;
-					const cls =
-						code === "?" || code === "A"
-							? "add"
-							: code === "D"
-								? "del"
-								: "mod";
-					return (
-						<button
-							key={entry.path}
-							type="button"
-							className="fs-row"
-							data-testid={`git-entry-${entry.path}`}
-							onClick={() => onOpenChanges(workspaceId, workspaceName, entry.path)}
-							title={entry.path}
-						>
-							<span className={`git-badge mono ${cls}`}>{code}</span>
-							<span className="fs-name mono">{entry.path}</span>
-						</button>
-					);
-				})
+				git.entries.map((entry) => renderEntryRow(entry, entry.path))
 			)}
 		</div>
 	);

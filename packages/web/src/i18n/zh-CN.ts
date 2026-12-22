@@ -210,6 +210,8 @@ export const zhCN = {
 			clean: "工作树干净，没有未提交变更。",
 			viewAllDiff: "查看全部变更",
 			loading: "正在读取 Git 状态…",
+			reposCount: "{{count}} 个仓库",
+			viewRepoDiff: "查看 {{repo}} 的变更",
 		},
 		tree: {
 			noSession: "打开一个会话标签页后即可查看会话树。",

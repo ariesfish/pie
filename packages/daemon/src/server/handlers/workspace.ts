@@ -1,9 +1,8 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { HostSessionError } from "../../core/host-session.js";
-import { isIgnoredName } from "../../services/fs-service.js";
+import { discoverGitRepos } from "../../services/git-service.js";
 import type { CommandRouter } from "../commands.js";
 import { optionalString, optString, requiredString } from "./args.js";
 import type { HandlerDeps } from "./deps.js";
@@ -131,21 +130,10 @@ export function registerWorkspaceCommands(router: CommandRouter, deps: HandlerDe
 
 	router.register("workspace.projects", async (args) => {
 		const workspaceId = requiredString(args, "workspaceId");
-		const projects: Array<{ path: string; name: string }> = [];
-		let entries: Array<{ name: string; isDirectory: () => boolean }> = [];
-		try {
-			entries = await readdir(workspaceId, { withFileTypes: true });
-		} catch {
-			return { projects };
-		}
-		for (const entry of entries) {
-			if (!entry.isDirectory.call(entry)) continue;
-			if (isIgnoredName(entry.name)) continue;
-			const dirPath = join(workspaceId, entry.name);
-			if (!existsSync(join(dirPath, ".git"))) continue;
-			projects.push({ path: dirPath, name: entry.name });
-		}
-		projects.sort((a, b) => a.name.localeCompare(b.name));
+		const discovered = await discoverGitRepos(workspaceId, 2);
+		const projects = discovered
+			.filter((repo) => repo.relativePath !== ".")
+			.map((repo) => ({ path: repo.repoRoot, name: repo.relativePath }));
 		return { projects };
 	});
 }

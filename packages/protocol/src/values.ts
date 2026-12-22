@@ -201,6 +201,8 @@ export interface GitStatusEntry {
 	worktree: string;
 	/** true when either side is untracked ('?'). */
 	untracked: boolean;
+	/** Relative POSIX repo path (e.g. "backend/api" or ".") when discovered in multi-repo mode. */
+	repoPath?: string;
 }
 
 /** One changed file with its patch (unified diff body, may be empty for binaries). */
@@ -214,14 +216,27 @@ export interface GitDiffFile {
 	binary: boolean;
 }
 
-/** Working-tree status summary for a workspace repo. */
+/** Per-repository summary for multi-repo workspaces (scanned up to 2 directory levels). */
+export interface GitRepoStatusSummary {
+	/** Relative POSIX path from workspace root ("." for the workspace root repo itself). */
+	relativePath: string;
+	/** Absolute path to the repository root on disk. */
+	repoRoot: string;
+	branch: string | null;
+	upstream: { ahead: number; behind: number } | null;
+	entryCount: number;
+}
+
+/** Working-tree status summary for a workspace repo (or aggregated multi-repo workspace). */
 export interface GitStatusResult {
-	/** Repo root absolute path; null when the workspace is not a git repo. */
+	/** Repo root absolute path (or workspace root when aggregating nested repos); null when not a git repo. */
 	repoRoot: string | null;
 	branch: string | null;
 	/** Commits ahead/behind of upstream when an upstream is configured. */
 	upstream: { ahead: number; behind: number } | null;
 	entries: GitStatusEntry[];
+	/** Discovered repositories (up to 2 directory levels deep). */
+	repos?: GitRepoStatusSummary[];
 }
 
 // ---------------------------------------------------------------------------

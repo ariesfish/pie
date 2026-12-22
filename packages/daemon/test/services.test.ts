@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FsService } from "../src/services/fs-service.js";
 import {
 	changeKindOf,
+	discoverGitRepos,
 	GitService,
 	parseStatusZ,
 	parseUnifiedDiff,
@@ -271,6 +272,86 @@ describe("GitService (real repo)", () => {
 			});
 		} finally {
 			await rm(plain, { recursive: true, force: true });
+		}
+	});
+
+	it("scans up to 2 directory levels for nested git repos and serves prefixed status & diff", async () => {
+		const umbrella = await mkdtemp(join(tmpdir(), "pie-umbrella-"));
+		const initRepo = async (dir: string, branch: string, file: string, v1: string, v2?: string) => {
+			await mkdir(join(dir, "src"), { recursive: true });
+			await writeFile(join(dir, file), v1);
+			await exec("git", ["init", "-b", branch], { cwd: dir });
+			await exec("git", ["config", "user.email", "test@pie.local"], { cwd: dir });
+			await exec("git", ["config", "user.name", "Pie Test"], { cwd: dir });
+			await exec("git", ["add", "."], { cwd: dir });
+			await exec("git", ["commit", "-m", "init"], { cwd: dir });
+			if (v2 !== undefined) await writeFile(join(dir, file), v2);
+		};
+
+		try {
+			// Depth 1 dirty repo
+			await initRepo(join(umbrella, "repo-a"), "main", "src/a.ts", "export const a = 1;\n", "export const a = 2;\n");
+			// Depth 2 dirty repo + untracked file
+			await initRepo(join(umbrella, "services", "api-repo"), "feat/api", "src/api.ts", "export const port = 3000;\n", "export const port = 4000;\n");
+			await writeFile(join(umbrella, "services", "api-repo", "notes.txt"), "hello nested\n");
+			// Depth 2 clean repo
+			await initRepo(join(umbrella, "services", "clean-repo"), "main", "src/clean.ts", "export const ok = true;\n");
+			// Depth 3 repo (must NOT be scanned)
+			await initRepo(join(umbrella, "deep", "level2", "too-deep"), "main", "src/x.ts", "x\n", "y\n");
+			// Ignored folder repo (must NOT be scanned)
+			await initRepo(join(umbrella, "node_modules", "ignored-pkg"), "main", "src/i.ts", "1\n", "2\n");
+
+			const discovered = await discoverGitRepos(umbrella);
+			expect(discovered.map((r) => r.relativePath)).toEqual([
+				"repo-a",
+				"services/api-repo",
+				"services/clean-repo",
+			]);
+
+			const st = await gitService.status(umbrella);
+			expect(st.repoRoot).toBe(umbrella);
+			expect(st.branch).toBeNull();
+			expect(st.repos?.map((r) => ({ p: r.relativePath, b: r.branch, n: r.entryCount }))).toEqual([
+				{ p: "repo-a", b: "main", n: 1 },
+				{ p: "services/api-repo", b: "feat/api", n: 2 },
+				{ p: "services/clean-repo", b: "main", n: 0 },
+			]);
+			expect(st.entries.map((e) => e.path)).toEqual([
+				"repo-a/src/a.ts",
+				"services/api-repo/src/api.ts",
+				"services/api-repo/notes.txt",
+			]);
+
+			// Diff across all repos (including untracked)
+			const allDiff = await gitService.diff(umbrella, { includeUntracked: true });
+			expect(allDiff.files.map((f) => f.path)).toEqual([
+				"repo-a/src/a.ts",
+				"services/api-repo/src/api.ts",
+				"services/api-repo/notes.txt",
+			]);
+			expect(allDiff.files[1]!.patch).toContain("+export const port = 4000;");
+			expect(allDiff.files[2]!.change).toBe("untracked");
+			expect(allDiff.files[2]!.patch).toContain("+hello nested");
+
+			// Diff scoped to a single depth-2 file
+			const singleFile = await gitService.diff(umbrella, {
+				path: "services/api-repo/src/api.ts",
+			});
+			expect(singleFile.files).toHaveLength(1);
+			expect(singleFile.files[0]!.path).toBe("services/api-repo/src/api.ts");
+			expect(singleFile.files[0]!.patch).toContain("-export const port = 3000;");
+
+			// Diff scoped to a single depth-2 repo directory prefix
+			const singleRepo = await gitService.diff(umbrella, {
+				path: "services/api-repo",
+				includeUntracked: true,
+			});
+			expect(singleRepo.files.map((f) => f.path)).toEqual([
+				"services/api-repo/src/api.ts",
+				"services/api-repo/notes.txt",
+			]);
+		} finally {
+			await rm(umbrella, { recursive: true, force: true });
 		}
 	});
 });

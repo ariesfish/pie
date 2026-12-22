@@ -467,7 +467,6 @@ export const zhCN = {
 		layoutCreateFailed: "创建布局失败：{{reason}}",
 		layoutTemplateSplit: "分栏 + 对话",
 		layoutTemplateStudio: "创作工作台",
-		layoutTemplateDualSession: "双会话并行",
 		layoutTargetModNone: "不挂 Mod（文件/微件）",
 		slotPickSession: "切换槽位会话",
 		slotUnassigned: "未指定会话",

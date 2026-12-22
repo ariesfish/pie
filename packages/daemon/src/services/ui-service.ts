@@ -603,9 +603,7 @@ export class UiService {
 		const id = opts.id.trim();
 		const scope: "global" | "project" = opts.scope === "project" ? "project" : "global";
 		const template: UiLayoutTemplateKind =
-			opts.template === "studio" || opts.template === "dual-session"
-				? opts.template
-				: "split-mod";
+			opts.template === "studio" ? "studio" : "split-mod";
 		if (!isSafeId(id)) {
 			throw new UiServiceError("invalid_args", `Invalid layout id "${opts.id}"`);
 		}

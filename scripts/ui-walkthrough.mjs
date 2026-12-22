@@ -1872,7 +1872,35 @@ async function runMultiSessionEvidence(scratch) {
 
 		const dualWs = join(scratch, "dual-session-ws");
 		mkdirSync(join(dualWs, ".pi", "extensions"), { recursive: true });
+		mkdirSync(join(dualWs, ".pi", "pie", "layouts"), { recursive: true });
 		writeFileSync(join(dualWs, "README.md"), "# Dual Session Fixture\n", "utf8");
+		writeFileSync(
+			join(dualWs, ".pi", "pie", "layouts", "dual-fixture.json"),
+			JSON.stringify({
+				version: 1,
+				id: "dual-fixture",
+				name: "Dual Fixture",
+				root: {
+					type: "column",
+					id: "root",
+					background: "surface0",
+					children: [
+						{ type: "block", id: "workspace_header", content: { builtin: "workspace_header" } },
+						{
+							type: "row",
+							id: "dual_body",
+							size: { weight: 1 },
+							divider: { width: 1, color: "border" },
+							children: [
+								{ type: "block", id: "session_left", size: { weight: 1 }, content: { builtin: "session" } },
+								{ type: "block", id: "session_right", size: { weight: 1 }, content: { builtin: "session" } },
+							],
+						},
+					],
+				},
+			}),
+			"utf8",
+		);
 		writeFileSync(
 			join(dualWs, ".pi", "extensions", "dual-probe.js"),
 			`export default function (pi) {
@@ -1923,10 +1951,10 @@ async function runMultiSessionEvidence(scratch) {
 		}
 		const codingSlotHeadersBefore = await page.locator('[data-testid^="session-slot-header-"]').count();
 
-		// --- M1: Switch to shipped dual-session layout ---
+		// --- M1: Switch to project-fixture dual-slot layout ---
 		await page.getByTestId("layout-switcher-trigger").click();
 		await sleep(300);
-		await page.getByTestId("layout-menu-item-dual-session").click();
+		await page.getByTestId("layout-menu-item-dual-fixture").click();
 		await sleep(900);
 
 		const leftSlot = page.getByTestId("session-slot-session_left");

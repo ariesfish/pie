@@ -468,7 +468,6 @@ export const en = {
 		layoutCreateFailed: "Could not create layout: {{reason}}",
 		layoutTemplateSplit: "Split + Chat",
 		layoutTemplateStudio: "Authoring Studio",
-		layoutTemplateDualSession: "Dual Sessions",
 		layoutTargetModNone: "No Mod (Files / Widgets)",
 		slotPickSession: "Switch slot session",
 		slotUnassigned: "Unassigned slot",

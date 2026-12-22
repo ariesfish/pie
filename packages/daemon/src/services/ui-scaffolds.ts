@@ -342,63 +342,6 @@ export function buildLayoutTemplateDocument(opts: {
 		? ({ mod: opts.modId } as const)
 		: ({ builtin: "widgets" } as const);
 
-	if (opts.template === "dual-session") {
-		return {
-			version: 1,
-			id: opts.id,
-			name: opts.name,
-			readonly: false,
-			keys: {
-				"ctrl+shift+b": "layout.toggle:sidebar",
-			},
-			root: {
-				type: "column",
-				id: "root",
-				background: "surface0",
-				children: [
-					{
-						type: "block",
-						id: "workspace_header",
-						content: { builtin: "workspace_header" },
-					},
-					{
-						type: "row",
-						id: "dual_body",
-						size: { weight: 1 },
-						divider: { width: 1, color: "border" },
-						children: [
-							{
-								type: "block",
-								id: "sidebar",
-								size: { px: 240 },
-								min: 200,
-								max: 360,
-								resizable: true,
-								hidden: true,
-								background: "surface1",
-								content: { builtin: "sidebar" },
-							},
-							{
-								type: "block",
-								id: "session_left",
-								size: { weight: 1 },
-								background: "surface0",
-								content: { builtin: "session" },
-							},
-							{
-								type: "block",
-								id: "session_right",
-								size: { weight: 1 },
-								background: "surface0",
-								content: { builtin: "session" },
-							},
-						],
-					},
-				],
-			},
-		};
-	}
-
 	if (opts.template === "studio") {
 		return {
 			version: 1,

@@ -88,7 +88,7 @@ export type UiChangedKind = "layouts" | "mods" | "shared" | "binding" | "diagnos
 
 export type UiModTemplateKind = "starter" | "canvas";
 
-export type UiLayoutTemplateKind = "split-mod" | "studio" | "dual-session";
+export type UiLayoutTemplateKind = "split-mod" | "studio";
 
 export interface UiMediaTicketResult {
 	ticket: string;

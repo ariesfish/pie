@@ -49,9 +49,7 @@ export function registerUiCommands(router: CommandRouter, deps: HandlerDeps): vo
 		const scope: "global" | "project" = rawScope === "project" ? "project" : "global";
 		const rawTemplate = optionalString(args, "template");
 		const template: UiLayoutTemplateKind =
-			rawTemplate === "studio" || rawTemplate === "dual-session"
-				? rawTemplate
-				: "split-mod";
+			rawTemplate === "studio" ? "studio" : "split-mod";
 		const modId = optionalString(args, "modId");
 		if (scope === "project" && workspaceId) {
 			deps.trustService.setTrusted(workspaceId, true);

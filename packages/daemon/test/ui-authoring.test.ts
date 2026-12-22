@@ -222,22 +222,9 @@ describe("Agent self-authoring UI loop (T-007): generated docs & headless valida
 		expect(lowRes.warnings.some((w) => w.includes("low contrast"))).toBe(true);
 	});
 
-	it("ships valid dual-session layout, dual-session scaffold template, and multi-session ModBridge docs", () => {
+	it("ships valid multi-session ModBridge docs and SDK", () => {
 		const shippedDual = join(process.cwd(), "packages/daemon/shipped-ui/layouts/dual-session.json");
-		expect(existsSync(shippedDual)).toBe(true);
-		const check = validateUiPath(shippedDual);
-		expect(check.ok).toBe(true);
-		expect(check.warnings).toEqual([]);
-
-		const templated = buildLayoutTemplateDocument({
-			id: "team-dual",
-			name: "Team Dual",
-			template: "dual-session",
-		});
-		const tempPath = join(root, "team-dual.json");
-		writeFileSync(tempPath, JSON.stringify(templated, null, 2), "utf8");
-		const tplCheck = validateUiPath(tempPath);
-		expect(tplCheck.ok).toBe(true);
+		expect(existsSync(shippedDual)).toBe(false);
 
 		const agentsMd = generatePieUiAgentsMd();
 		const dts = generatePieModDts();

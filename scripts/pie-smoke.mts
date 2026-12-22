@@ -721,19 +721,9 @@ try {
 	});
 	ok("clip-studio shipped showcase + extension actions", `reloaded=${clipInstall.reloadedSessions}`);
 
-	// --- Multi-Session Concurrent Layouts (feature-multi-session-layouts/T-005) ---
-	if (!clipLayouts.layouts.some((l: any) => l.id === "dual-session")) {
-		throw new Error("shipped dual-session layout missing from ui.layouts.list");
-	}
-	const createdDual = await request("ui.layouts.create", {
-		workspaceId: workspace,
-		id: "smoke-dual",
-		name: "Smoke Dual",
-		scope: "project",
-		template: "dual-session",
-	});
-	if (createdDual.summary?.id !== "smoke-dual") {
-		throw new Error(`unexpected dual-session create result: ${JSON.stringify(createdDual)}`);
+	// --- Multi-Session Concurrent Attach ---
+	if (clipLayouts.layouts.some((l: any) => l.id === "dual-session")) {
+		throw new Error("dual-session layout should not be shipped in ui.layouts.list");
 	}
 	const dualA = await request("session.create", { workspaceId: workspace });
 	const dualB = await request("session.create", { workspaceId: workspace });
@@ -764,7 +754,7 @@ try {
 	}
 	await request("session.detach", { sessionId: dualA.sessionId });
 	await request("session.detach", { sessionId: dualB.sessionId });
-	ok("multi-session concurrent attach + dual-session layout/template", `${dualA.sessionId} + ${dualB.sessionId}`);
+	ok("multi-session concurrent attach", `${dualA.sessionId} + ${dualB.sessionId}`);
 
 	ws.close();
 	await server.stop();

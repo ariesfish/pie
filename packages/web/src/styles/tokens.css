@@ -1,162 +1,365 @@
 /* =========================================================================
-   Pie DESIGN.md v2.0 — 5 WCAG AA Verified Themes (min >= 4.5:1 on all text)
-   Source: docs/design/variants/agentic-v2.html & DESIGN.md v2.0
+   Pie DESIGN.md v2.1 — 5 Distinct Design-Language Personas (WCAG AA >= 4.74:1)
+   Personas:
+     1. obsidian       — Noir Technical (carbon graphite, dot matrix, crisp 8/11/14px)
+     2. emerald        — Neon Terminal (pitch-black console, 28px hairline grid, 2-4px sharp, mono chrome)
+     3. violet         — Twilight Studio (lifted indigo-plum, aurora wash, plush 10/14/18px, frosted dock)
+     4. precisionLight — Swiss Studio (pure white calm paper, cool stone rails, whisper shadows)
+     5. warmPaper      — Warm Editorial (linen cream canvas, ivory lifted cards, serif display 500)
    ========================================================================= */
 
+:root {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", "STSong", "Noto Serif SC", serif;
+  --r-pill: 999px;
+}
+
+/* ---------- 1. Obsidian Signal — Noir Technical (Default, Dark) ---------- */
 :root,
 :root[data-theme="obsidian"] {
   color-scheme: dark;
-  --s0: #0B0E14;
-  --s1: #10141D;
-  --s2: #171C28;
-  --s3: #202736;
-  --code: #0E121A;
-  --border: #1E2534;
-  --border-strong: #2E374B;
+  --s0: #0A0B0F;
+  --s1: #111319;
+  --s2: #181C24;
+  --s3: #222733;
+  --card-bg: #13161E;
+  --code: #0E1117;
+  --code-head: #151922;
+  --code-inset: #090B10;
+  --border: #222631;
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: #33394A;
   --fg: #EDF2F7;
-  --fg2: #A0ACC2;
-  --fg3: #8593AC;
+  --fg2: #A2ABB9;
+  --fg3: #8994A6;
   --accent: #38BDF8;
-  --accent-ink: #38BDF8;
+  --accent-ink: #56CCF9;
   --on-accent: #06131F;
   --accent-soft: rgba(56, 189, 248, 0.12);
-  --accent-ring: rgba(56, 189, 248, 0.28);
-  --accent-glow: rgba(56, 189, 248, 0.08);
+  --accent-ring: rgba(56, 189, 248, 0.30);
+  --accent-glow: rgba(56, 189, 248, 0.07);
   --ok: #34D399;
-  --ok-soft: #102822;
+  --ok-soft: #0E2920;
   --warn: #FBBF24;
-  --warn-soft: #292112;
+  --warn-soft: #2A200E;
   --bad: #F87171;
-  --bad-soft: #2C1519;
-  --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.52);
-  --dock-bg: #111622;
-  --user-bg: #161E2E;
-  --grid-dot: rgba(148, 163, 184, 0.08);
-  --backdrop: rgba(4, 6, 10, 0.62);
+  --bad-soft: #2E1418;
+  --diff-inline-add: rgba(52, 211, 153, 0.34);
+  --diff-inline-del: rgba(248, 113, 113, 0.34);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.45), 0 16px 40px rgba(0, 0, 0, 0.56);
+  --surface-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --dock-bg: #13161F;
+  --dock-backdrop: none;
+  --user-bg: #161B26;
+  --user-border: #273044;
+  --seg-track: #0B0D12;
+  --seg-active-bg: #1C212C;
+  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --ctrl-bg: #0D0F14;
+  --ctrl-hover: #1B202B;
+  --kbd-bg: #161A23;
+  --tab-active-bg: #0A0B0F;
+  --tab-active-border: #2C3242;
+  --tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --grid-dot: rgba(148, 163, 184, 0.085);
+  --canvas-bg: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  --canvas-bg-size: 24px 24px;
+  --launch-bg:
+    radial-gradient(640px 260px at 50% 14%, var(--accent-glow), transparent 72%),
+    radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  --launch-bg-size: auto, 24px 24px;
+  --backdrop: rgba(4, 5, 9, 0.66);
+
+  /* Persona Geometry & Voice */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 11px;
+  --r-xl: 14px;
+  --font-display: var(--font-sans);
+  --font-display-weight: 600;
+  --font-chrome: var(--font-sans);
+  --chrome-tracking: -0.005em;
 }
 
+/* ---------- 2. Carbon Emerald — Neon Terminal (Dark, Sharp Hardware Console) ---------- */
 :root[data-theme="emerald"] {
   color-scheme: dark;
-  --s0: #0A0F0E;
-  --s1: #0F1614;
-  --s2: #16201D;
-  --s3: #1E2C28;
-  --code: #0D1312;
-  --border: #1C2925;
-  --border-strong: #2B3E38;
-  --fg: #ECF5F1;
-  --fg2: #9EB4AC;
-  --fg3: #829A91;
-  --accent: #34D399;
-  --accent-ink: #34D399;
-  --on-accent: #041A12;
-  --accent-soft: rgba(52, 211, 153, 0.12);
-  --accent-ring: rgba(52, 211, 153, 0.28);
-  --accent-glow: rgba(52, 211, 153, 0.07);
-  --ok: #34D399;
-  --ok-soft: #0F2920;
-  --warn: #FBBF24;
-  --warn-soft: #282212;
-  --bad: #F87171;
-  --bad-soft: #2B1518;
-  --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.52);
-  --dock-bg: #101917;
-  --user-bg: #14221E;
-  --grid-dot: rgba(130, 154, 145, 0.09);
-  --backdrop: rgba(4, 8, 7, 0.62);
+  --s0: #050807;
+  --s1: #0A100D;
+  --s2: #111A16;
+  --s3: #192721;
+  --card-bg: #0B120F;
+  --code: #070D0A;
+  --code-head: #0E1713;
+  --code-inset: #040705;
+  --border: #182921;
+  --border-subtle: rgba(34, 229, 155, 0.08);
+  --border-strong: #284236;
+  --fg: #E6F4EE;
+  --fg2: #98B3A7;
+  --fg3: #7E9C8F;
+  --accent: #22E59B;
+  --accent-ink: #2EEAA2;
+  --on-accent: #031910;
+  --accent-soft: rgba(34, 229, 155, 0.12);
+  --accent-ring: rgba(34, 229, 155, 0.34);
+  --accent-glow: rgba(34, 229, 155, 0.075);
+  --ok: #22E59B;
+  --ok-soft: #0A261B;
+  --warn: #F5C445;
+  --warn-soft: #261F0B;
+  --bad: #FA7474;
+  --bad-soft: #2A1215;
+  --diff-inline-add: rgba(34, 229, 155, 0.32);
+  --diff-inline-del: rgba(250, 116, 116, 0.34);
+  --shadow-sm: none;
+  --shadow-card: none;
+  --shadow-float: 0 10px 28px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(34, 229, 155, 0.12);
+  --surface-sheen: inset 0 1px 0 rgba(34, 229, 155, 0.07);
+  --dock-bg: #090F0C;
+  --dock-backdrop: none;
+  --user-bg: #0E1813;
+  --user-border: #20372C;
+  --seg-track: #040706;
+  --seg-active-bg: #13211B;
+  --seg-active-shadow: inset 0 -2px 0 var(--accent);
+  --ctrl-bg: #070C09;
+  --ctrl-hover: #13201A;
+  --kbd-bg: #0F1915;
+  --tab-active-bg: #050807;
+  --tab-active-border: #284236;
+  --tab-active-shadow: inset 0 2px 0 var(--accent);
+  --grid-dot: rgba(34, 229, 155, 0.055);
+  --canvas-bg:
+    linear-gradient(to right, var(--grid-dot) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-dot) 1px, transparent 1px);
+  --canvas-bg-size: 28px 28px;
+  --launch-bg:
+    radial-gradient(560px 220px at 50% 12%, var(--accent-glow), transparent 72%),
+    linear-gradient(to right, var(--grid-dot) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-dot) 1px, transparent 1px);
+  --launch-bg-size: auto, 28px 28px, 28px 28px;
+  --backdrop: rgba(2, 5, 4, 0.74);
+
+  /* Persona Geometry & Voice: razor-sharp terminal corners + mono UI chrome */
+  --r-xs: 2px;
+  --r-sm: 2px;
+  --r-md: 3px;
+  --r-lg: 4px;
+  --r-xl: 6px;
+  --font-display: var(--font-mono);
+  --font-display-weight: 600;
+  --font-chrome: var(--font-mono);
+  --chrome-tracking: 0.01em;
 }
 
+/* ---------- 3. Midnight Violet — Twilight Studio (Dark, Lifted Atmospheric + Frosted) ---------- */
 :root[data-theme="violet"] {
   color-scheme: dark;
-  --s0: #0B0A14;
-  --s1: #11101E;
-  --s2: #19172B;
-  --s3: #23203B;
-  --code: #0E0D1A;
-  --border: #231F38;
-  --border-strong: #342F52;
-  --fg: #F0EEFA;
-  --fg2: #ABA6C9;
-  --fg3: #908AB5;
-  --accent: #A78BFA;
-  --accent-ink: #A78BFA;
-  --on-accent: #120B29;
-  --accent-soft: rgba(167, 139, 250, 0.13);
-  --accent-ring: rgba(167, 139, 250, 0.30);
-  --accent-glow: rgba(167, 139, 250, 0.08);
-  --ok: #34D399;
-  --ok-soft: #102723;
-  --warn: #FBBF24;
-  --warn-soft: #292014;
+  --s0: #141224;
+  --s1: #1B1831;
+  --s2: #242041;
+  --s3: #302B54;
+  --card-bg: #1E1B36;
+  --code: #100E1E;
+  --code-head: #1C1833;
+  --code-inset: #0C0A17;
+  --border: #2E2952;
+  --border-subtle: rgba(216, 180, 254, 0.08);
+  --border-strong: #443D74;
+  --fg: #F3F0FC;
+  --fg2: #B9B2D8;
+  --fg3: #9D96C2;
+  --accent: #C084FC;
+  --accent-ink: #D4A8FF;
+  --on-accent: #160A2B;
+  --accent-soft: rgba(192, 132, 252, 0.14);
+  --accent-ring: rgba(192, 132, 252, 0.34);
+  --accent-glow: rgba(192, 132, 252, 0.13);
+  --ok: #4ADE80;
+  --ok-soft: #122B24;
+  --warn: #FCD34D;
+  --warn-soft: #2F2516;
   --bad: #FB7185;
-  --bad-soft: #2D1520;
-  --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.48), 0 12px 34px rgba(0, 0, 0, 0.55);
-  --dock-bg: #131123;
-  --user-bg: #1A1731;
-  --grid-dot: rgba(167, 139, 250, 0.08);
-  --backdrop: rgba(6, 5, 12, 0.64);
+  --bad-soft: #331724;
+  --diff-inline-add: rgba(74, 222, 128, 0.32);
+  --diff-inline-del: rgba(251, 113, 133, 0.34);
+  --shadow-sm: 0 2px 6px rgba(8, 5, 22, 0.32);
+  --shadow-card: 0 4px 16px rgba(8, 5, 22, 0.28), inset 0 1px 0 rgba(216, 180, 254, 0.08);
+  --shadow-float: 0 4px 12px rgba(8, 5, 22, 0.42), 0 20px 48px rgba(8, 5, 22, 0.56);
+  --surface-sheen: inset 0 1px 0 rgba(216, 180, 254, 0.11);
+  --dock-bg: rgba(30, 26, 54, 0.86);
+  --dock-backdrop: blur(14px);
+  --user-bg: #231F40;
+  --user-border: #3E376B;
+  --seg-track: #121022;
+  --seg-active-bg: #29244A;
+  --seg-active-shadow: 0 2px 6px rgba(8, 5, 22, 0.42), inset 0 1px 0 rgba(216, 180, 254, 0.12);
+  --ctrl-bg: rgba(20, 18, 36, 0.72);
+  --ctrl-hover: #2A254B;
+  --kbd-bg: #231E3E;
+  --tab-active-bg: #262244;
+  --tab-active-border: #48407A;
+  --tab-active-shadow: 0 2px 8px rgba(8, 5, 22, 0.35), inset 0 1px 0 rgba(216, 180, 254, 0.12);
+  --grid-dot: rgba(192, 132, 252, 0.08);
+  --canvas-bg:
+    radial-gradient(760px 340px at 18% 0%, rgba(129, 140, 248, 0.09), transparent 68%),
+    radial-gradient(640px 320px at 85% 100%, rgba(192, 132, 252, 0.08), transparent 68%);
+  --canvas-bg-size: auto, auto;
+  --launch-bg:
+    radial-gradient(680px 300px at 50% 10%, rgba(192, 132, 252, 0.15), transparent 72%),
+    radial-gradient(520px 260px at 20% 85%, rgba(99, 102, 241, 0.10), transparent 72%);
+  --launch-bg-size: auto, auto;
+  --backdrop: rgba(10, 8, 22, 0.62);
+
+  /* Persona Geometry & Voice: plush soft studio curves */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --font-display: var(--font-sans);
+  --font-display-weight: 600;
+  --font-chrome: var(--font-sans);
+  --chrome-tracking: -0.005em;
 }
 
+/* ---------- 4. Precision Light — Swiss Studio (Light, Quiet SaaS + Fintech) ---------- */
 :root[data-theme="precisionLight"] {
   color-scheme: light;
   --s0: #FFFFFF;
-  --s1: #F4F6FA;
-  --s2: #EAEFF6;
-  --s3: #DDE4EF;
-  --code: #F7F9FC;
-  --border: #E2E8F0;
-  --border-strong: #CBD5E1;
+  --s1: #F6F7FA;
+  --s2: #ECEFF5;
+  --s3: #E0E5EE;
+  --card-bg: #FFFFFF;
+  --code: #F8FAFC;
+  --code-head: #F1F4F9;
+  --code-inset: #FFFFFF;
+  --border: #E5E9F0;
+  --border-subtle: rgba(15, 23, 42, 0.05);
+  --border-strong: #CBD3E1;
   --fg: #0F172A;
-  --fg2: #445268;
-  --fg3: #536175;
+  --fg2: #445066;
+  --fg3: #536075;
   --accent: #2563EB;
-  /* Darkened ink for 12px accent labels on --s2 / --accent-soft (>= 5.6:1 WCAG AA). */
   --accent-ink: #1D4ED8;
   --on-accent: #FFFFFF;
   --accent-soft: rgba(37, 99, 235, 0.09);
   --accent-ring: rgba(37, 99, 235, 0.24);
-  --accent-glow: rgba(37, 99, 235, 0.05);
+  --accent-glow: rgba(37, 99, 235, 0.04);
   --ok: #147238;
-  --ok-soft: #E7F6EC;
+  --ok-soft: #E6F5EC;
   --warn: #9A5B06;
-  --warn-soft: #FEF6E0;
+  --warn-soft: #FDF4DD;
   --bad: #C81E1E;
-  --bad-soft: #FDECEC;
-  --shadow-float: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.08);
+  --bad-soft: #FDEBEB;
+  --diff-inline-add: rgba(22, 163, 74, 0.28);
+  --diff-inline-del: rgba(220, 38, 38, 0.26);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 2px 6px rgba(15, 23, 42, 0.03);
+  --shadow-float: 0 2px 6px rgba(15, 23, 42, 0.06), 0 14px 36px rgba(15, 23, 42, 0.10);
+  --surface-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --dock-bg: #FFFFFF;
-  --user-bg: #F1F5FB;
-  --grid-dot: rgba(15, 23, 42, 0.06);
-  --backdrop: rgba(15, 23, 42, 0.42);
+  --dock-backdrop: none;
+  --user-bg: #F3F6FC;
+  --user-border: #D7E2F4;
+  --seg-track: #E9EDF4;
+  --seg-active-bg: #FFFFFF;
+  --seg-active-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  --ctrl-bg: #FFFFFF;
+  --ctrl-hover: #F1F4F9;
+  --kbd-bg: #EEF1F6;
+  --tab-active-bg: #FFFFFF;
+  --tab-active-border: #D6DCE6;
+  --tab-active-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --grid-dot: rgba(15, 23, 42, 0.05);
+  /* Quiet SaaS: calm distraction-free pure white expanse */
+  --canvas-bg: none;
+  --canvas-bg-size: auto;
+  --launch-bg: radial-gradient(640px 240px at 50% 8%, rgba(37, 99, 235, 0.045), transparent 72%);
+  --launch-bg-size: auto;
+  --backdrop: rgba(15, 23, 42, 0.36);
+
+  /* Persona Geometry & Voice */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --font-display: var(--font-sans);
+  --font-display-weight: 600;
+  --font-chrome: var(--font-sans);
+  --chrome-tracking: -0.01em;
 }
 
+/* ---------- 5. Warm Paper — Warm Editorial (Light, Cream Paper + Serif Display) ---------- */
 :root[data-theme="warmPaper"] {
   color-scheme: light;
   --s0: #FAF7F2;
-  --s1: #F2EDE4;
-  --s2: #E9E2D6;
-  --s3: #DDD4C4;
-  --code: #F5F1E9;
-  --border: #E3DBCD;
-  --border-strong: #CFC4B2;
-  --fg: #1E1B18;
-  --fg2: #544D44;
-  --fg3: #60584D;
+  --s1: #F2ECE2;
+  --s2: #E8E0D2;
+  --s3: #DDD3C2;
+  --card-bg: #FFFDF9;
+  --code: #F4EFE6;
+  --code-head: #ECE5D8;
+  --code-inset: #FAF7F2;
+  --border: #E2D9C9;
+  --border-subtle: rgba(33, 28, 23, 0.06);
+  --border-strong: #CEC2AE;
+  --fg: #211C17;
+  --fg2: #544C42;
+  --fg3: #60574C;
   --accent: #B54A25;
-  /* Darkened terracotta ink for 12px accent labels on --s2 / --accent-soft (>= 5.7:1 WCAG AA). */
   --accent-ink: #9A3412;
   --on-accent: #FFFDF9;
   --accent-soft: rgba(181, 74, 37, 0.10);
-  --accent-ring: rgba(181, 74, 37, 0.24);
-  --accent-glow: rgba(181, 74, 37, 0.05);
-  --ok: #1F6842;
-  --ok-soft: #E7F2EB;
-  --warn: #925A0D;
-  --warn-soft: #F6ECDC;
+  --accent-ring: rgba(181, 74, 37, 0.26);
+  --accent-glow: rgba(181, 74, 37, 0.06);
+  --ok: #1E6640;
+  --ok-soft: #E6F1EA;
+  --warn: #8F570B;
+  --warn-soft: #F5EAD8;
   --bad: #B42318;
-  --bad-soft: #FAE8E6;
-  --shadow-float: 0 1px 2px rgba(30, 27, 24, 0.05), 0 10px 28px rgba(30, 27, 24, 0.08);
+  --bad-soft: #F9E7E5;
+  --diff-inline-add: rgba(30, 102, 64, 0.26);
+  --diff-inline-del: rgba(180, 35, 24, 0.24);
+  --shadow-sm: 0 1px 2px rgba(42, 33, 24, 0.05);
+  --shadow-card: 0 1px 2px rgba(42, 33, 24, 0.045), 0 3px 10px rgba(42, 33, 24, 0.03);
+  --shadow-float: 0 2px 6px rgba(42, 33, 24, 0.07), 0 14px 36px rgba(42, 33, 24, 0.10);
+  --surface-sheen: inset 0 1px 0 rgba(255, 253, 249, 0.9);
   --dock-bg: #FFFDF9;
-  --user-bg: #EFE9DF;
-  --grid-dot: rgba(30, 27, 24, 0.06);
-  --backdrop: rgba(30, 27, 24, 0.42);
+  --dock-backdrop: none;
+  --user-bg: #F1EAE0;
+  --user-border: #DDD2C0;
+  --seg-track: #E7DFD1;
+  --seg-active-bg: #FFFDF9;
+  --seg-active-shadow: 0 1px 2px rgba(42, 33, 24, 0.08), 0 0 0 1px rgba(42, 33, 24, 0.04);
+  --ctrl-bg: #FFFDF9;
+  --ctrl-hover: #EFE8DC;
+  --kbd-bg: #ECE4D6;
+  --tab-active-bg: #FFFDF9;
+  --tab-active-border: #D5C9B5;
+  --tab-active-shadow: 0 1px 2px rgba(42, 33, 24, 0.06);
+  --grid-dot: rgba(33, 28, 23, 0.05);
+  /* Warm Editorial: subtle sunlit paper glow, no mechanical dots */
+  --canvas-bg: radial-gradient(880px 320px at 50% 0%, rgba(217, 152, 95, 0.06), transparent 72%);
+  --canvas-bg-size: auto;
+  --launch-bg: radial-gradient(680px 280px at 50% 10%, rgba(181, 74, 37, 0.075), transparent 74%);
+  --launch-bg-size: auto;
+  --backdrop: rgba(33, 28, 23, 0.40);
+
+  /* Persona Geometry & Voice: editorial serif headings (weight 500) + softer paper radii */
+  --r-xs: 5px;
+  --r-sm: 7px;
+  --r-md: 9px;
+  --r-lg: 13px;
+  --r-xl: 18px;
+  --font-display: var(--font-serif);
+  --font-display-weight: 500;
+  --font-chrome: var(--font-sans);
+  --chrome-tracking: -0.005em;
 }

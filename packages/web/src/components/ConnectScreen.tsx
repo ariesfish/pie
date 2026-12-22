@@ -58,22 +58,24 @@ export function ConnectScreen({
 						<span className="brand-glyph mono" aria-hidden="true">
 							π
 						</span>
-						<span>Pie</span>
+						<span className="brand-name">Pie</span>
 					</div>
 				</div>
 				<div className="topbar-right">
-					{THEME_LIST.map((item) => (
-						<button
-							key={item.id}
-							type="button"
-							className={`hdr-chip${item.id === themeId ? " accent-status" : ""}`}
-							onClick={() => setTheme(item.id)}
-							aria-pressed={item.id === themeId}
-						>
-							<span className="swatch" style={{ background: item.swatch }} />
-							<span>{item.label}</span>
-						</button>
-					))}
+					<div className="seg-track seg-track-inline" role="group" aria-label="Theme">
+						{THEME_LIST.map((item) => (
+							<button
+								key={item.id}
+								type="button"
+								className={`seg-btn${item.id === themeId ? " active" : ""}`}
+								onClick={() => setTheme(item.id)}
+								aria-pressed={item.id === themeId}
+							>
+								<span className="swatch" style={{ background: item.swatch }} />
+								<span>{item.label}</span>
+							</button>
+						))}
+					</div>
 				</div>
 			</header>
 

@@ -242,10 +242,12 @@ export function DesktopLayoutRenderer({
 				));
 
 		if (node.type === "block") {
+			const isHeader =
+				"builtin" in node.content && node.content.builtin === "workspace_header";
 			return (
 				<div
 					key={node.id}
-					className="layout-node layout-node-column"
+					className={`layout-node layout-node-column${isHeader ? " layout-node-header" : ""}`}
 					style={style}
 					data-layout-node={node.id}
 				>
@@ -266,19 +268,21 @@ export function DesktopLayoutRenderer({
 					data-layout-node={node.id}
 				>
 					{node.children.length > 1 && onSelectStackChild ? (
-						<div className="insp-seg mono" role="tablist" aria-label={node.id}>
-							{node.children.map((c) => (
-								<button
-									key={c.id}
-									type="button"
-									role="tab"
-									aria-selected={c.id === activeId}
-									className={`seg-btn${c.id === activeId ? " active" : ""}`}
-									onClick={() => onSelectStackChild(node.id, c.id)}
-								>
-									{c.id.replace(/^explorer_/, "")}
-								</button>
-							))}
+						<div className="insp-seg-wrap">
+							<div className="insp-seg seg-track" role="tablist" aria-label={node.id}>
+								{node.children.map((c) => (
+									<button
+										key={c.id}
+										type="button"
+										role="tab"
+										aria-selected={c.id === activeId}
+										className={`seg-btn${c.id === activeId ? " active" : ""}`}
+										onClick={() => onSelectStackChild(node.id, c.id)}
+									>
+										{c.id.replace(/^explorer_/, "")}
+									</button>
+								))}
+							</div>
 						</div>
 					) : null}
 					{child ? renderNode(child, "column") : null}

@@ -130,14 +130,14 @@ export function FilesInspectorPanel({
 					>
 						{isDir ? (
 							isOpen ? (
-								<ChevronDown size={13} />
+								<ChevronDown size={13} className="fs-chevron" aria-hidden="true" />
 							) : (
-								<ChevronRight size={13} />
+								<ChevronRight size={13} className="fs-chevron" aria-hidden="true" />
 							)
 						) : (
-							<FileText size={13} />
+							<FileText size={13} className="fs-icon-file" aria-hidden="true" />
 						)}
-						{isDir ? <Folder size={13} /> : null}
+						{isDir ? <Folder size={13} className="fs-icon-folder" aria-hidden="true" /> : null}
 						<span className="fs-name mono">{entry.name}</span>
 					</button>
 					{isDir && isOpen ? renderTree(entry.path, depth + 1) : null}
@@ -1132,6 +1132,8 @@ export function UsageInspectorPanel() {
 	const fmtNum = (n: number) =>
 		n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 
+	const meterTone = pct >= 90 ? "bad" : pct >= 75 ? "warn" : "normal";
+
 	return (
 		<div className="insp-list" data-testid="inspector-panel-usage" style={{ gap: 12 }}>
 			<div className="metric-card">
@@ -1144,7 +1146,7 @@ export function UsageInspectorPanel() {
 					</span>
 				</div>
 				<div
-					className="meter-bar"
+					className={`meter-bar ${meterTone}`}
 					role="progressbar"
 					aria-label={t("inspector.usage.contextWindow")}
 					aria-valuemin={0}
@@ -1378,22 +1380,24 @@ export function Inspector({
 						) : null}
 					</div>
 				</div>
-				<div className="insp-seg mono" role="tablist" aria-label={t("inspector.tablistLabel")}>
-					{visibleInspectorModes.map((mode) => (
-						<button
-							key={mode}
-							id={`insp-tab-${mode}`}
-							type="button"
-							role="tab"
-							aria-selected={activeMode === mode}
-							aria-controls={`insp-panel-${mode}`}
-							data-testid={`insp-tab-${mode}`}
-							className={`seg-btn${activeMode === mode ? " active" : ""}`}
-							onClick={() => setInspectorMode(mode)}
-						>
-							{t(`inspector.modes.${mode}`)}
-						</button>
-					))}
+				<div className="insp-seg-wrap">
+					<div className="insp-seg seg-track" role="tablist" aria-label={t("inspector.tablistLabel")}>
+						{visibleInspectorModes.map((mode) => (
+							<button
+								key={mode}
+								id={`insp-tab-${mode}`}
+								type="button"
+								role="tab"
+								aria-selected={activeMode === mode}
+								aria-controls={`insp-panel-${mode}`}
+								data-testid={`insp-tab-${mode}`}
+								className={`seg-btn${activeMode === mode ? " active" : ""}`}
+								onClick={() => setInspectorMode(mode)}
+							>
+								{t(`inspector.modes.${mode}`)}
+							</button>
+						))}
+					</div>
 				</div>
 				<div
 					id={`insp-panel-${activeMode}`}

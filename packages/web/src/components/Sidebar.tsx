@@ -4,9 +4,10 @@ import {
 	ChevronDown,
 	ChevronRight,
 	FolderPlus,
-	MessageSquarePlus,
 	MoreHorizontal,
 	Search,
+	Settings,
+	SquarePen,
 	Trash2,
 } from "lucide-react";
 import type { SessionListItem } from "@pie/protocol";
@@ -155,13 +156,14 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 				<span>{t("sidebar.workspaces")}</span>
 				<button
 					type="button"
-					className="icon-btn"
+					className="side-add-ws-btn"
 					aria-label={t("sidebar.addWorkspace")}
 					title={t("sidebar.addWorkspace")}
 					data-testid="add-workspace-btn"
 					onClick={() => setAddingWorkspace((v) => !v)}
 				>
-					<FolderPlus size={14} strokeWidth={1.6} />
+					<FolderPlus size={13.5} strokeWidth={1.8} aria-hidden="true" />
+					<span>{t("common.add")}</span>
 				</button>
 			</div>
 
@@ -243,7 +245,7 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 											onNewSession(ws.path, ws.name);
 										}}
 									>
-										<MessageSquarePlus size={14} strokeWidth={1.7} />
+										<SquarePen size={14} strokeWidth={1.8} aria-hidden="true" />
 									</button>
 								</div>
 
@@ -380,14 +382,16 @@ export function Sidebar({ onOpenSession, onNewSession, onOpenSettings }: Sidebar
 			<div className="side-footer">
 				<button
 					type="button"
-					className="hdr-chip"
-					style={{ height: 24, padding: "0 8px", fontSize: 12 }}
+					className="side-footer-btn"
 					onClick={onOpenSettings}
 					disabled={!onOpenSettings}
+					title={t("sidebar.settingsShortcut")}
 				>
-					<span>{t("sidebar.settingsShortcut")}</span>
+					<Settings size={13.5} strokeWidth={1.7} aria-hidden="true" />
+					<span>{t("sidebar.settingsLabel")}</span>
+					<span className="kbd-hint mono">⌘,</span>
 				</button>
-				<span className="mono">{piVersion ? `Pi ${piVersion}` : "Pi"}</span>
+				<span className="side-version mono">{piVersion ? `Pi ${piVersion}` : "Pi"}</span>
 			</div>
 		</aside>
 	);

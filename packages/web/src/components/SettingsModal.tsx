@@ -7,7 +7,17 @@ import {
 	type FormEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import {
+	Check,
+	Cpu,
+	Package,
+	Palette,
+	Plus,
+	RefreshCw,
+	SlidersHorizontal,
+	Trash2,
+	X,
+} from "lucide-react";
 import {
 	MODEL_PROVIDER_ID_PATTERN,
 	type CommandResult,
@@ -360,16 +370,24 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
 				<div className="settings-body">
 					<nav className="settings-nav" role="tablist" aria-label={t("settings.title")}>
-						{(["general", "theme", "models", "extensions"] as const).map((item) => (
+						{(
+							[
+								{ id: "general", Icon: SlidersHorizontal },
+								{ id: "theme", Icon: Palette },
+								{ id: "models", Icon: Cpu },
+								{ id: "extensions", Icon: Package },
+							] as const
+						).map(({ id: item, Icon }) => (
 							<button
 								key={item}
 								type="button"
 								role="tab"
 								aria-selected={tab === item}
 								data-testid={`settings-tab-${item}`}
-								className={`menu-item${tab === item ? " active" : ""}`}
+								className={`settings-nav-item${tab === item ? " active" : ""}`}
 								onClick={() => setTab(item)}
 							>
+								<Icon size={14} strokeWidth={1.7} aria-hidden="true" />
 								<span>{t(`settings.tabs.${item}`)}</span>
 							</button>
 						))}
@@ -407,48 +425,46 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 											</button>
 										</div>
 									</div>
-									<div className="perm-args mono">
-										<div className="perm-arg-row">
-											<span className="perm-k">{t("settings.general.statusLabel")}</span>
-											<span className="perm-v">{status}</span>
+									<div className="kv-table mono">
+										<div className="kv-row">
+											<span className="kv-k">{t("settings.general.statusLabel")}</span>
+											<span className="kv-v">{status}</span>
 										</div>
-										<div className="perm-arg-row">
-											<span className="perm-k">{t("settings.general.daemonLabel")}</span>
-											<span className="perm-v">{wsUrl ?? "—"}</span>
+										<div className="kv-row">
+											<span className="kv-k">{t("settings.general.daemonLabel")}</span>
+											<span className="kv-v">{wsUrl ?? "—"}</span>
 										</div>
-										<div className="perm-arg-row">
-											<span className="perm-k">{t("settings.general.piVersion")}</span>
-											<span className="perm-v">{piVersion ?? "—"}</span>
+										<div className="kv-row">
+											<span className="kv-k">{t("settings.general.piVersion")}</span>
+											<span className="kv-v">{piVersion ?? "—"}</span>
 										</div>
-										<div className="perm-arg-row">
-											<span className="perm-k">{t("settings.general.agentDir")}</span>
-											<span className="perm-v">{overview?.agentDir ?? piAgentDir ?? "—"}</span>
+										<div className="kv-row">
+											<span className="kv-k">{t("settings.general.agentDir")}</span>
+											<span className="kv-v">{overview?.agentDir ?? piAgentDir ?? "—"}</span>
 										</div>
 									</div>
 								</section>
 
 								<section className="settings-section">
 									<h3>{t("settings.general.languageTitle")}</h3>
-									<div className="banner-actions">
+									<div className="seg-track seg-track-inline" role="group" aria-label={t("settings.general.languageTitle")}>
 										<button
 											type="button"
-											className={`theme-tile${currentLocale === "en" ? " active" : ""}`}
+											className={`seg-btn${currentLocale === "en" ? " active" : ""}`}
 											aria-pressed={currentLocale === "en"}
 											data-testid="settings-lang-en"
 											onClick={() => setWebLocale("en")}
 										>
 											<span>English</span>
-											{currentLocale === "en" ? <Check size={13} /> : null}
 										</button>
 										<button
 											type="button"
-											className={`theme-tile${currentLocale === "zh-CN" ? " active" : ""}`}
+											className={`seg-btn${currentLocale === "zh-CN" ? " active" : ""}`}
 											aria-pressed={currentLocale === "zh-CN"}
 											data-testid="settings-lang-zh"
 											onClick={() => setWebLocale("zh-CN")}
 										>
 											<span>简体中文</span>
-											{currentLocale === "zh-CN" ? <Check size={13} /> : null}
 										</button>
 									</div>
 								</section>
@@ -488,31 +504,128 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 								<p className="connect-tip" style={{ margin: 0 }}>
 									{t("settings.theme.subtitle")}
 								</p>
-								<div className="theme-grid">
-									{THEME_LIST.map((item) => (
-										<button
-											key={item.id}
-											type="button"
-											className={`theme-tile theme-card-rich${item.id === themeId ? " active" : ""}`}
-											aria-pressed={item.id === themeId}
-											data-testid={`settings-theme-${item.id}`}
-											onClick={() => setTheme(item.id)}
-										>
-											<span className="menu-item-left">
-												<span className="swatch" style={{ background: item.swatch }} />
-												<span>{item.label}</span>
-											</span>
-											<span className="menu-item-left">
-												<span className="chip neutral mono">
-													{item.mode === "dark" ? t("settings.theme.darkLabel") : t("settings.theme.lightLabel")}
-												</span>
-												<span className="kbd-hint mono">
-													{t("settings.theme.shortcutHint", { key: item.shortcut })}
-												</span>
-												{item.id === themeId ? <Check size={13} /> : null}
-											</span>
-										</button>
-									))}
+								<div className="theme-showcase-grid">
+									{THEME_LIST.map((item) => {
+										const active = item.id === themeId;
+										const p = item.preview;
+										const specimenFont =
+											p.fontVoice === "serif"
+												? "var(--font-serif)"
+												: p.fontVoice === "mono"
+													? "var(--font-mono)"
+													: "var(--font-sans)";
+										return (
+											<button
+												key={item.id}
+												type="button"
+												className={`theme-preview-card${active ? " active" : ""}`}
+												aria-pressed={active}
+												data-testid={`settings-theme-${item.id}`}
+												onClick={() => setTheme(item.id)}
+											>
+												<div
+													className="theme-mini-stage"
+													style={{
+														background: p.canvas,
+														borderColor: p.border,
+														borderRadius: Math.max(3, p.radius),
+													}}
+													aria-hidden="true"
+												>
+													<div
+														className="theme-mini-rail"
+														style={{
+															background: p.rail,
+															borderRightColor: p.border,
+														}}
+													>
+														<span
+															className="theme-mini-bar"
+															style={{ background: p.accent, width: "68%" }}
+														/>
+														<span
+															className="theme-mini-bar"
+															style={{ background: p.fgMuted, opacity: 0.45, width: "52%" }}
+														/>
+														<span
+															className="theme-mini-bar"
+															style={{ background: p.fgMuted, opacity: 0.35, width: "60%" }}
+														/>
+													</div>
+													<div className="theme-mini-main">
+														<div
+															className="theme-mini-card"
+															style={{
+																background: p.card,
+																borderColor: p.border,
+																borderRadius: Math.max(2, Math.round(p.radius * 0.7)),
+															}}
+														>
+															<span
+																className="theme-mini-specimen"
+																style={{
+																	color: p.fg,
+																	fontFamily: specimenFont,
+																	fontWeight: p.fontVoice === "serif" ? 500 : 600,
+																}}
+															>
+																Aa
+															</span>
+															<span
+																className="theme-mini-bar"
+																style={{ background: p.fgMuted, opacity: 0.55, width: "58%" }}
+															/>
+														</div>
+														<div
+															className="theme-mini-dock"
+															style={{
+																background: p.card,
+																borderColor: p.border,
+																borderRadius: Math.max(2, p.radius),
+															}}
+														>
+															<span
+																className="theme-mini-bar"
+																style={{ background: p.fgMuted, opacity: 0.35, width: "44%" }}
+															/>
+															<span
+																className="theme-mini-cta"
+																style={{
+																	background: p.accent,
+																	borderRadius: Math.max(2, Math.round(p.radius * 0.6)),
+																}}
+															/>
+														</div>
+													</div>
+												</div>
+
+												<div className="theme-preview-meta">
+													<div className="theme-preview-head">
+														<span className="menu-item-left">
+															<span className="swatch" style={{ background: item.swatch }} />
+															<span className="theme-preview-name">{item.label}</span>
+														</span>
+														<span className="menu-item-left">
+															<span className="kbd-hint mono">
+																{item.mode === "dark"
+																	? t("settings.theme.darkLabel")
+																	: t("settings.theme.lightLabel")}
+															</span>
+															<span className="kbd-hint mono">{item.shortcut}</span>
+															{active ? (
+																<span className="theme-active-check" aria-hidden="true">
+																	<Check size={12} strokeWidth={2.4} />
+																</span>
+															) : null}
+														</span>
+													</div>
+													<span className="theme-preview-tagline">
+														{t(`settings.theme.taglines.${item.id}`)}
+													</span>
+												</div>
+											</button>
+										);
+									})}
 								</div>
 							</section>
 						) : null}

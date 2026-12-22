@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Search } from "lucide-react";
+import {
+	Command,
+	Folder,
+	Layers,
+	MessageSquare,
+	PanelRight,
+	Search,
+} from "lucide-react";
 import type { SessionListItem } from "@pie/protocol";
 
 import { setWebLocale } from "../i18n/index";
@@ -112,7 +119,8 @@ export function CommandPalette({
 				id: `theme:${th.id}`,
 				group: "themes",
 				title: th.label,
-				keywords: `theme color ${th.mode} ${th.id} ${th.shortcut}`,
+				subtitle: th.styleName,
+				keywords: `theme color ${th.mode} ${th.id} ${th.styleName} ${th.shortcut}`,
 				badge: th.id === themeId ? t("palette.activeBadge") : th.shortcut,
 				active: th.id === themeId,
 				run: () => setTheme(th.id),
@@ -301,6 +309,10 @@ export function CommandPalette({
 								{rows.map((item) => {
 									const flatIdx = indexMap.get(item.id) ?? 0;
 									const isSelected = flatIdx === selectedIdx;
+									const themeMatch =
+										group === "themes"
+											? THEME_LIST.find((th) => `theme:${th.id}` === item.id)
+											: undefined;
 									return (
 										<button
 											key={item.id}
@@ -312,14 +324,44 @@ export function CommandPalette({
 											onMouseEnter={() => setSelectedIdx(flatIdx)}
 											onClick={() => runItem(item)}
 										>
-											<span className="palette-row-main">
-												<span className="palette-row-title">{item.title}</span>
-												{item.subtitle ? (
-													<span className="palette-row-sub mono">{item.subtitle}</span>
-												) : null}
+											<span className="palette-row-left">
+												<span className="palette-row-icon" aria-hidden="true">
+													{themeMatch ? (
+														<span
+															className="palette-theme-swatch"
+															style={{
+																background: themeMatch.preview.canvas,
+																borderColor: themeMatch.preview.accent,
+															}}
+														>
+															<span
+																className="palette-theme-swatch-dot"
+																style={{ background: themeMatch.swatch }}
+															/>
+														</span>
+													) : group === "actions" ? (
+														<Command size={13.5} strokeWidth={1.7} />
+													) : group === "layouts" ? (
+														<Layers size={13.5} strokeWidth={1.7} />
+													) : group === "inspector" ? (
+														<PanelRight size={13.5} strokeWidth={1.7} />
+													) : group === "workspaces" ? (
+														<Folder size={13.5} strokeWidth={1.7} />
+													) : (
+														<MessageSquare size={13.5} strokeWidth={1.7} />
+													)}
+												</span>
+												<span className="palette-row-main">
+													<span className="palette-row-title">{item.title}</span>
+													{item.subtitle ? (
+														<span className="palette-row-sub mono">{item.subtitle}</span>
+													) : null}
+												</span>
 											</span>
 											{item.badge ? (
-												<span className="kbd-hint mono">{item.badge}</span>
+												<span className={`kbd-hint mono${item.active ? " active" : ""}`}>
+													{item.badge}
+												</span>
 											) : null}
 										</button>
 									);
@@ -327,6 +369,21 @@ export function CommandPalette({
 							</div>
 						))
 					)}
+				</div>
+
+				<div className="palette-footer" aria-hidden="true">
+					<span className="palette-hint">
+						<span className="kbd-hint mono">↑↓</span>
+						<span>{t("palette.hintNavigate")}</span>
+					</span>
+					<span className="palette-hint">
+						<span className="kbd-hint mono">↵</span>
+						<span>{t("palette.hintSelect")}</span>
+					</span>
+					<span className="palette-hint">
+						<span className="kbd-hint mono">ESC</span>
+						<span>{t("palette.hintClose")}</span>
+					</span>
 				</div>
 			</div>
 		</div>

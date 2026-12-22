@@ -119,26 +119,28 @@ export function ChangesView({ workspaceId, diffPath }: ChangesViewProps) {
 					<span className="sub-path mono">{diffPath ?? t("inspector.git.viewAllDiff")}</span>
 				</div>
 				<div className="sub-toolbar-right">
-					<button
-						type="button"
-						className={`mini-btn${mode === "unified" ? " active" : ""}`}
-						aria-pressed={mode === "unified"}
-						data-testid="diff-mode-unified"
-						onClick={() => setMode("unified")}
-					>
-						<Rows3 size={12} />
-						<span>{t("diff.unified")}</span>
-					</button>
-					<button
-						type="button"
-						className={`mini-btn${mode === "split" ? " active" : ""}`}
-						aria-pressed={mode === "split"}
-						data-testid="diff-mode-split"
-						onClick={() => setMode("split")}
-					>
-						<Columns2 size={12} />
-						<span>{t("diff.split")}</span>
-					</button>
+					<div className="seg-track seg-track-inline" role="group" aria-label="Diff view mode">
+						<button
+							type="button"
+							className={`seg-btn${mode === "unified" ? " active" : ""}`}
+							aria-pressed={mode === "unified"}
+							data-testid="diff-mode-unified"
+							onClick={() => setMode("unified")}
+						>
+							<Rows3 size={13} strokeWidth={1.7} aria-hidden="true" />
+							<span>{t("diff.unified")}</span>
+						</button>
+						<button
+							type="button"
+							className={`seg-btn${mode === "split" ? " active" : ""}`}
+							aria-pressed={mode === "split"}
+							data-testid="diff-mode-split"
+							onClick={() => setMode("split")}
+						>
+							<Columns2 size={13} strokeWidth={1.7} aria-hidden="true" />
+							<span>{t("diff.split")}</span>
+						</button>
+					</div>
 					<button
 						type="button"
 						className="mini-btn"

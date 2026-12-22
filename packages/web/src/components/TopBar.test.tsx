@@ -48,7 +48,10 @@ describe("TopBar layout switcher and shell controls", () => {
 
 		const trigger = screen.getByTestId("layout-switcher");
 		fireEvent.click(trigger);
-		expect(screen.getByTestId("layout-menu")).toBeTruthy();
+		const menu = screen.getByTestId("layout-menu");
+		expect(menu).toBeTruthy();
+		// Menu portals to document.body so custom layouts' overflow:hidden nodes never clip it.
+		expect(menu.parentElement).toBe(document.body);
 
 		// Escape closes menu and restores focus to trigger.
 		fireEvent.keyDown(window, { key: "Escape" });

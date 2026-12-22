@@ -1,34 +1,34 @@
 ---
-version: 2.0
+version: 2.1
 name: Pie design system
-description: 面向多主题 Agentic Cockpit 驾驶舱的工程工具视觉体系：桌面 Web（@pie/web）默认 Obsidian Signal 深色并支持 5 套 WCAG AA 主题热切，保留彩色语义强调与悬浮 Command-Dock；移动伴侣端（@pie/app）暂保持 v1.8 浅色墨字契约。
+description: 面向多风格人格 Agentic Cockpit 驾驶舱的工程工具视觉体系：桌面 Web（@pie/web）提供 5 套差异化设计语言且均经 WCAG AA 验算的主题（Noir Technical / Neon Terminal / Twilight Studio / Swiss Studio / Warm Editorial）与精细化控件组件体系；移动伴侣端（@pie/app）暂保持 v1.8 浅色墨字契约。
 resolved-from-defaults:
-  palette: multi_theme_dark_default   # v2.0: 5 套 WCAG AA 主题（obsidian 默认 / emerald / violet / precisionLight / warmPaper）
-  typography: inter                   # 系统 UI 栈；不引入需授权的字体
-  display: same_as_body               # 工具型产品不做展示字体
-  mood: agentic_cockpit               # 暗色驾驶舱默认 + 浅色精准/暖纸可选
+  palette: multi_theme_five_personas  # v2.1: 5 套差异化风格人格主题（obsidian 默认 / emerald / violet / precisionLight / warmPaper）
+  typography: inter                   # 系统 UI 栈；emerald 控件 chrome 走 mono，warmPaper 标题走衬线 display
+  display: theme_persona_driven       # warmPaper 启用 editorial serif display (500)；其余主题同体或 mono
+  mood: agentic_cockpit               # 暗色驾驶舱默认 + 终端/暮色/瑞士白/暖纸编辑五种性格
   density: compact                    # 桌面工具；移动伴侣端在 compact 断点按 density 放大触控尺寸
-  exclude: [stock_photos, serif_display, arbitrary_unverified_hex]
+  exclude: [stock_photos, arbitrary_unverified_hex, sub_12px_text]
 colors:
-  # Default theme (v2.0 Web): Obsidian Signal (dark, WCAG AA >= 4.76)
-  background: "#0B0E14"
-  surface: "#10141D"
-  surface-raised: "#171C28"
-  surface-strong: "#202736"
-  surface-code: "#0E121A"
+  # Default theme (v2.1 Web): Obsidian Signal — Noir Technical (dark, WCAG AA >= 4.87)
+  background: "#0A0B0F"
+  surface: "#111319"
+  surface-raised: "#181C24"
+  surface-strong: "#222733"
+  surface-code: "#0E1117"
   text-primary: "#EDF2F7"
-  text-secondary: "#A0ACC2"
-  text-tertiary: "#8593AC"
+  text-secondary: "#A2ABB9"
+  text-tertiary: "#8994A6"
   accent: "#38BDF8"
-  hairline: "#1E2534"
-  hairline-strong: "#2E374B"
+  hairline: "#222631"
+  hairline-strong: "#33394A"
   on-accent: "#06131F"
 typography:
   display:
-    fontFamily: "System (iOS/Android) / platform system-ui stack (web)"
-    fontSize: "22px"
+    fontFamily: "System (iOS/Android) / var(--font-display) on web (editorial serif in warmPaper)"
+    fontSize: "26px"
     fontWeight: 600
-    lineHeight: 1.3
+    lineHeight: 1.25
   body:
     fontFamily: "System (iOS/Android) / platform system-ui stack (web)"
     fontSize: "15px"
@@ -44,32 +44,38 @@ typography:
 
 Pie 是给 Pi coding agent 的跨设备客户端：原生 Web 桌面驾驶舱（`@pie/web`，ADR-0010）、Electron 桌面与移动伴侣（`@pie/app`）。主循环是**跨工作区调度 agent 任务、读推理与工具输出、批准权限动作、按工作形态组合界面**。
 
-v2.0 方向（参考 `docs/design/variants/agentic-v2.html`，ADR-0010）：
-- **桌面 Web（`@pie/web`）**：**Agentic Cockpit 多主题驾驶舱**。提供 5 套经过 WCAG AA 验算（最低三级文本对比度 ≥ 4.76:1）的主题热切，默认 **Obsidian Signal** 深色（`#0B0E14` + `#38BDF8` 信号天蓝）。界面由四档表面阶梯（`s0` / `s1` / `s2` / `s3`）+ `code` 纸面 + 1px 细线构成；主画布允许极细 24px 点阵纹理与悬浮 Command-Dock；强调色用于活跃状态点、主操作、活跃行左侧 2px 指示条与焦点环。
+v2.1 方向（审计基线见 `docs/design/audit-2026-12.md`，承接 ADR-0010）：
+- **桌面 Web（`@pie/web`）**：**五种风格人格的多主题 Agentic Cockpit**。5 套主题不再只是强调色互换，而是分别映射 `ui-design` 风格库中的五种设计语言——从色彩亮度阶梯、圆角几何、画布材质、字体声部到浮层质感全面分化，同时全部通过自动化 WCAG AA 对比度门禁（所有文本/表面组合 ≥ 4.74:1，正文字号严格 ≥ 12px）。各大核心控件（Command-Dock 自定义选择器、凹槽分段轨道、用户消息卡、工具执行卡、Launchpad 任务卡、KPI 仪表卡、Diff 行内柔和高亮、命令面板与可视化主题预览卡）按统一工程质感重制。
 - **移动伴侣（`@pie/app`）**：在独立迁入新主题前，继续严格遵循 v1.8 的**近白纸 + 墨字 + 全墨色强调**浅色契约（见下方 Legacy v1.8 兼容说明），保障既有 45 项 walkthrough 与原生浅色壳零破坏。
 
-## Multi-Theme Palette (v2.0 Web — 5 WCAG AA Themes)
+## Multi-Theme Personas (v2.1 Web — 5 Distinct WCAG AA Design Languages)
 
-`@pie/web` 通过根元素 `data-theme="<id>"` 与 CSS 自定义属性热切换 5 套主题，并同步将当前主题色映射为 `--pie-*` 注入所有外部沙箱 Mod（ADR-0009）：
+`@pie/web` 通过根元素 `data-theme="<id>"` 与 CSS 自定义属性热切换 5 套风格人格主题（快捷键 `1–5` / Settings → Theme / `⌘K`），并同步将核心色映射为 `--pie-*` 注入所有外部沙箱 Mod（ADR-0009）：
 
-| Theme ID | 显示名 | 模式 | `s0` (Canvas) | `s1` (Sub) | `s2` (Raise) | `fg` / `fg2` / `fg3` | `accent` / `on-accent` |
-|---|---|---|---|---|---|---|---|
-| `obsidian`（默认） | Obsidian Signal | dark | `#0B0E14` | `#10141D` | `#171C28` | `#EDF2F7` / `#A0ACC2` / `#8593AC` | `#38BDF8` / `#06131F` |
-| `emerald` | Carbon Emerald | dark | `#0A0F0E` | `#0F1614` | `#16201D` | `#ECF5F1` / `#9EB4AC` / `#829A91` | `#34D399` / `#041A12` |
-| `violet` | Midnight Violet | dark | `#0B0A14` | `#11101E` | `#19172B` | `#F0EEFA` / `#ABA6C9` / `#908AB5` | `#A78BFA` / `#120B29` |
-| `precisionLight` | Precision Light | light | `#FFFFFF` | `#F4F6FA` | `#EAEFF6` | `#0F172A` / `#445268` / `#536175` | `#2563EB` / `#FFFFFF` |
-| `warmPaper` | Warm Paper | light | `#FAF7F2` | `#F2EDE4` | `#E9E2D6` | `#1E1B18` / `#544D44` / `#60584D` | `#B54A25` / `#FFFDF9` |
+| Theme ID | 显示名 | 风格语言（`ui-design` 库） | 模式 | `s0` / `s1` / `s2` | `fg` / `fg2` / `fg3` | `accent` / `accent-ink` / `on-accent` | 圆角 (`sm/md/lg/xl`) | 材质与字声 |
+|---|---|---|---|---|---|---|---|---|
+| `obsidian`（默认） | Obsidian Signal | `noir-technical` | dark | `#0A0B0F` / `#111319` / `#181C24` | `#EDF2F7` / `#A2ABB9` / `#8994A6` | `#38BDF8` / `#56CCF9` / `#06131F` | `6 / 8 / 11 / 14px` | 纯碳石墨 + 24px 细点阵 + 顶缘微高光 |
+| `emerald` | Carbon Emerald | `neon-terminal` | dark | `#050807` / `#0A100D` / `#111A16` | `#E6F4EE` / `#98B3A7` / `#7E9C8F` | `#22E59B` / `#2EEAA2` / `#031910` | `2 / 3 / 4 / 6px` | 纯黑硬件台 + 28px 细线网格 + 控件等宽字 |
+| `violet` | Midnight Violet | `atmospheric-wash` + `glassmorphic` | dark | `#141224` / `#1B1831` / `#242041` | `#F3F0FC` / `#B9B2D8` / `#9D96C2` | `#C084FC` / `#D4A8FF` / `#160A2B` | `8 / 10 / 14 / 18px` | 抬升暮紫底 + 柔和极光晕（无点阵）+ 毛玻璃浮层 |
+| `precisionLight` | Precision Light | `quiet-saas` + `institutional-fintech` | light | `#FFFFFF` / `#F6F7FA` / `#ECEFF5` | `#0F172A` / `#445066` / `#536075` | `#2563EB` / `#1D4ED8` / `#FFFFFF` | `6 / 8 / 12 / 16px` | 纯净白纸（无网格）+ 冷石材边栏 + 轻阴影抬升控件 |
+| `warmPaper` | Warm Paper | `warm-editorial` | light | `#FAF7F2` / `#F2ECE2` / `#E8E0D2` | `#211C17` / `#544C42` / `#60574C` | `#B54A25` / `#9A3412` / `#FFFDF9` | `7 / 9 / 13 / 18px` | 亚麻暖纸 + 象牙白抬升卡（`#FFFDF9`）+ 衬线展示标题（500） |
 
-### Agentic Cockpit Layout & Surfaces (v2.0 Web)
+### Agentic Cockpit Layout & Control Contracts (v2.1 Web)
 
-- **统一顶栏（44px）**：`π Pie` 品牌标记 + 当前工作区面包屑 & git 分支 + 实时运行状态 pill（`RUNNING · N tools`）+ 主题快切 + 布局切换（`Coding` / `Personal Assistant` / 自定义 Layout）+ `⌘K` 命令面板 + 检查器开关。
-- **左栏（236px）**：全局会话搜索（`/`）+ 多工作区与各自会话列表（活跃会话左缘 2px `accent` 竖条 + 实时状态点：running / warn-pending / idle）+ Settings / Pi 版本底栏。
+- **统一顶栏（44px）**：左侧精炼 `π Pie` 品牌徽章与在线状态点 + 无框 ghost 布局切换器（`Coding` / `Personal Assistant` / 自定义 Layout）+ 仅在非就绪/运行中/待审批时显示的动态状态 pill；右侧为凹槽式 `⌘K` 命令搜索胶囊与右侧面板开关。主题切换集中在 Settings → Theme（含可视化预览卡）与 `1–5` / `⌘K`。
+- **左栏（240px）**：内嵌搜索框（`/`）+ 可折叠多工作区组（微圆角字母标 + 计数 + 新建图标）与会话列表（活跃行左缘 2px `accent` 指示条 + 柔和表面抬升）+ 带图标与 `⌘,` 键帽的 Settings 底栏与 Pi 版本号。
 - **中央主舞台**：
-  - 36px **跨工作区标签条**：可同时打开来自不同工作区的会话/文件/变更标签 + `+` 新建入口；仅当前活跃 Tab 同步完整会话流。
-  - **Agentic Cockpit 流画布**（max-width `740px`，24px 细点阵底纹）：右对齐用户气泡（`--user-bg`）、左侧 `accent-ring` 边线 Reasoning 块、结构化工具执行卡（`--code` 纸面 + 耗时/状态 chip）、左 3px `warn` 边 Security Clearance 权限审批卡。
-  - **悬浮 Command-Dock Composer**：无通栏顶线，以 `--dock-bg` + `--shadow-float` + focus 时 `accent` 描边与 3px `accent-soft` 光环悬浮于底部；底条集成附件、模型、Thinking、Context 水位条与 Stop / ⚡Steer / Send 操作。
-  - **Agent Launchpad 空态**：工作区/分支/技能/模型状态徽章 + 22px 居中标题 + 2×2 快捷任务卡 + 悬浮 Composer。
-- **右检查器（304px，可收起/调宽）**：6 段切换（Dir / Git / Tree / Pkg / Ctx / Log），采用 10px 圆角卡片承载 Context 仪表盘、会话分支树与实时活动流。
+  - 38px **跨工作区标签条**：活跃标签抬升并连接画布；跨工作区徽章限制最大宽度（76px 省略）以保障标签标题完整可读；关闭按钮悬停/激活可见。
+  - **Agentic Cockpit 流画布**（内容列 max-width `960px`，画布材质随主题切换）：
+    - **用户消息卡**：去告警式粗左边框，采用柔和色阶卡片（`--user-bg` + `--user-border` + 微高光 + 精炼头像徽标），与助手内容拉开清晰轮次节奏。
+    - **Reasoning 折叠块**：悬停有表面反馈的胶囊头 + 细竖轨正文 + 耗时/token 元信息胶囊。
+    - **工具执行卡**：头部收敛为单枚状态染色图标徽章 + 等宽工具名 + 单行参数摘要 + 耗时 + 状态胶囊 + 尾置 chevron；展开体以细线分节与单一内嵌代码井消除多层套盒。
+    - **Security Clearance 权限审批卡**：顶部/左侧 `warn` 语义边 + 清晰结构化参数表 + 明确优先级操作条。
+    - **代码与 Diff 视图**：代码块底面与画布拉开清晰明度差；Diff 行内词级变更使用柔和半透明高亮（`--diff-inline-add` / `--diff-inline-del`）配 `--fg` 文本，杜绝刺眼纯色块。
+  - **悬浮 Command-Dock Composer**：采用 `--dock-bg` + `--shadow-float` + 顶缘微高光（`violet` 叠加毛玻璃）；彻底替换原生 `<select>` 为自定义无障碍 Popover Picker（模型按 provider 分组含上下文窗口胶囊；思考强度带 5 格视觉等级条）；内置环形 Context 水位计与 Stop / ⚡Steer / Follow-up / Send 操作组。
+  - **Agent Launchpad 空态**：细线分隔状态胶囊 + 26px 展示标题（`warmPaper` 启用 500 字重衬线）+ 2×2 带语义图标徽章与微抬升悬停反馈的快捷任务卡 + 悬浮 Composer。
+- **右检查器（默认 360px，最小 340px，可收起/拖宽/配置可见标签）**：顶部采用统一**凹槽分段控件**（`.seg-track` + 抬升激活项）切换 Files / Git / Tree / Ext / Usage / Events；Usage 面板强化 18–22px 等宽 KPI 层级；Session Tree 全部节点标签 ≥ 12px。
+- **浮层弹窗**：`⌘K` 命令面板去全宽霓虹输入底线、增加分类图标/主题色块与底部快捷键图例；Settings 弹窗左侧导航带图标，Theme 页以**迷你工作台可视化预览卡**呈现五套主题的真实色阶、圆角与字声。
 
 ---
 
@@ -329,6 +335,10 @@ chip 内衬这类控件内部微调，不做分栏与页面级留白。禁止 3 
 ## Iteration Guide
 
 - 本文件是设计决策记录：每次修改写清「改什么 / 为什么 / 代价」，并 bump `version`。
+- v2.1（2026-12-19，UI 风格分化与核心控件重制，审计见 `docs/design/audit-2026-12.md`）：
+  **改什么**：① 将 5 套 Web 主题按 `ui-design` 风格库分化为五种完整设计人格（`obsidian` = Noir Technical 碳石墨点阵、`emerald` = Neon Terminal 纯黑锐角网格 + 等宽控件字、`violet` = Twilight Studio 抬升暮紫 + 极光晕 + 柔角毛玻璃、`precisionLight` = Swiss Studio 纯净无底纹白纸 + 轻阴影抬升、`warmPaper` = Warm Editorial 亚麻暖纸 + 象牙白卡片 + 500 字重衬线标题），全量文本/表面对比度经自动化 WCAG AA 单测锁定（≥ 4.74:1）；② 重制主要控件：用无障碍自定义 Popover Picker 替代 Command-Dock 原生 `<select>`，统一凹槽分段控件（检查器 / Diff / 语言），重制用户消息卡（去告警式左粗边）、工具执行卡（消除三图标堆叠与三层套盒）、Diff 行内柔和高亮、Launchpad 图标任务卡、Usage KPI 仪表卡、命令面板与 Settings 迷你工作台主题预览卡；③ 清理全部 <12px 违规字号，并使文档与 960px 流宽 / 360px 检查器对齐。
+  **为什么**：v2.0 实拍审计显示 5 套主题仅替换强调色、辨识度弱，且原生 `<select>`、散落分段按钮、三层套盒工具卡与刺眼实心 diff 高亮拉低了整体工具质感。
+  **代价**：主题级 CSS 变量与自定义 Picker 代码量小幅增加；`warmPaper` 启用平台系统衬线作为展示字体（正文仍为无衬线）；`@pie/app` 移动伴侣维持 v1.8 浅色契约不受影响。
 - v2.0（2026-12-18，ADR-0010）：**独立原生 Web 客户端（`@pie/web`）与 Agentic Cockpit 多主题体系**。
   采纳 `docs/design/variants/agentic-v2.html`，为桌面 Web 引入 5 套经 WCAG AA 验算的主题（默认暗色
   Obsidian Signal + Carbon Emerald + Midnight Violet + Precision Light + Warm Paper）、44px 统一顶栏、

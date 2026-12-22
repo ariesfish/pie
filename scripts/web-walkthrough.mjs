@@ -354,15 +354,21 @@ try {
 		await page.locator('[data-testid="status-notice"] button').click();
 		await page.screenshot({ path: join(SHOTS, "03-cockpit-obsidian.png") });
 
-		// Capture Precision Light & Carbon Emerald Cockpit shots for visual sign-off
+		// Capture Precision Light, Carbon Emerald, and Midnight Violet (+ custom Thinking picker) Cockpit shots
 		await page.keyboard.press("4");
 		await new Promise((r) => setTimeout(r, 120));
 		await page.screenshot({ path: join(SHOTS, "04-cockpit-precisionLight.png") });
 		await page.keyboard.press("2");
 		await new Promise((r) => setTimeout(r, 120));
 		await page.screenshot({ path: join(SHOTS, "05-cockpit-emerald.png") });
+		await page.keyboard.press("3");
+		await page.getByTestId("dock-thinking-select").click();
+		await page.getByTestId("dock-thinking-menu").waitFor({ timeout: 5_000 });
+		await new Promise((r) => setTimeout(r, 120));
+		await page.screenshot({ path: join(SHOTS, "05b-cockpit-violet-picker.png") });
+		await page.keyboard.press("Escape");
 		await page.keyboard.press("1");
-		pass("Cross-workspace tabs, session isolation, and Cockpit cards verified");
+		pass("Cross-workspace tabs, session isolation, Cockpit cards, and custom pickers verified");
 
 		// 3. 6-Mode Inspector: Usage (Cost card), Tree (Fork), Dir (CodeMirror CAS + MD preview), Git (Split Diff), Pkg, Log
 		await page.getByTestId("insp-tab-usage").click();
@@ -445,6 +451,8 @@ try {
 		await page.getByTestId("settings-theme-emerald").click();
 		assert((await page.evaluate(() => document.documentElement.dataset.theme)) === "emerald", "Settings theme tab failed");
 		await page.getByTestId("settings-theme-obsidian").click();
+		await new Promise((r) => setTimeout(r, 120));
+		await page.screenshot({ path: join(SHOTS, "10a-settings-theme.png") });
 		await page.getByTestId("settings-tab-models").click();
 		await page.getByTestId("add-provider-btn").click();
 		await page.getByTestId("provider-id-input").fill("walk-provider");

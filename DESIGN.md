@@ -1,7 +1,7 @@
 ---
-version: 2.1
+version: 2.2
 name: Pie design system
-description: 面向多风格人格 Agentic Cockpit 驾驶舱的工程工具视觉体系：桌面 Web（@pie/web）提供 5 套差异化设计语言且均经 WCAG AA 验算的主题（Noir Technical / Neon Terminal / Twilight Studio / Swiss Studio / Warm Editorial）与精细化控件组件体系；移动伴侣端（@pie/app）暂保持 v1.8 浅色墨字契约。
+description: 面向多风格人格 Agentic Cockpit 驾驶舱的工程工具视觉体系：桌面 Web（@pie/web）提供 5 套差异化设计语言且均经 WCAG AA 验算的主题（Noir Technical / Neon Terminal / Twilight Studio / Swiss Studio / Warm Editorial）与精细化控件组件体系；移动伴侣端（@pie/app）在 compact 使用 WT-Bot 风格的浅色对话界面。
 resolved-from-defaults:
   palette: multi_theme_five_personas  # v2.1: 5 套差异化风格人格主题（obsidian 默认 / emerald / violet / precisionLight / warmPaper）
   typography: inter                   # 系统 UI 栈；emerald 控件 chrome 走 mono，warmPaper 标题走衬线 display
@@ -46,7 +46,7 @@ Pie 是给 Pi coding agent 的跨设备客户端：原生 Web 桌面驾驶舱（
 
 v2.1 方向（审计基线见 `docs/design/audit-2026-12.md`，承接 ADR-0010）：
 - **桌面 Web（`@pie/web`）**：**五种风格人格的多主题 Agentic Cockpit**。5 套主题不再只是强调色互换，而是分别映射 `ui-design` 风格库中的五种设计语言——从色彩亮度阶梯、圆角几何、画布材质、字体声部到浮层质感全面分化，同时全部通过自动化 WCAG AA 对比度门禁（所有文本/表面组合 ≥ 4.74:1，正文字号严格 ≥ 12px）。各大核心控件（Command-Dock 自定义选择器、凹槽分段轨道、用户消息卡、工具执行卡、Launchpad 任务卡、KPI 仪表卡、Diff 行内柔和高亮、命令面板与可视化主题预览卡）按统一工程质感重制。
-- **移动伴侣（`@pie/app`）**：在独立迁入新主题前，继续严格遵循 v1.8 的**近白纸 + 墨字 + 全墨色强调**浅色契约（见下方 Legacy v1.8 兼容说明），保障既有 45 项 walkthrough 与原生浅色壳零破坏。
+- **移动伴侣（`@pie/app`）**：宽屏遵循 v1.8，窄屏按下文 v2.2 覆盖。
 
 ## Multi-Theme Personas (v2.1 Web — 5 Distinct WCAG AA Design Languages)
 
@@ -79,9 +79,16 @@ v2.1 方向（审计基线见 `docs/design/audit-2026-12.md`，承接 ADR-0010�
 
 ---
 
+## 手机端对话（v2.2，@pie/app，宽度小于 720）
+
+连接、工作区和聊天参照 WT-Bot 浅色界面，以下差异优先于 v1.8。暖白画布 phonePaper（#FEFDFB）、正文 phoneInk（#222825）、用户气泡 phoneMist（#EBF2EE）、中性底 phoneWash（#F3F3EF）、主操作和 π 标识 phoneTint（#216D60）。白色浮层和现有辅助文字、语义色、代码样式保留。
+- 单行居中标题。左侧会话，右侧检查器，点标题打开已开页面、新会话和命令菜单。原生与 Web 共用 44px 以上触控目标和可滚动菜单。
+- 对话用 16px 正文，助手直接排在纸上，用户气泡右对齐，最大宽度 88%，圆角 24、右下角 6。空会话显示 π 标识和可编辑的任务提示。
+- 输入栏用白底、26px 圆角和一层阴影，收起时仅显示附图、输入框和圆形上箭头。编辑时展开模型、思考和发送操作。流式期间保留停止、引导、排队。按键、提示与头像允许胶囊或圆形轮廓。
+
 ## Legacy v1.8 Contract (`@pie/app` Mobile Companion — Light Ink)
 
-以下原 v1.8 规则继续作为 `@pie/app`（Expo 移动伴侣壳与历史稳定基线）的唯一视觉契约，直至移动端单独立项迁入 v2.0 多主题：
+以下原 v1.8 规则继续作为 `@pie/app`（Expo 移动伴侣壳与历史稳定基线）的基础契约，手机端差异见上节：
 
 ## Colors
 
@@ -335,6 +342,7 @@ chip 内衬这类控件内部微调，不做分栏与页面级留白。禁止 3 
 ## Iteration Guide
 
 - 本文件是设计决策记录：每次修改写清「改什么 / 为什么 / 代价」，并 bump `version`。
+- v2.2（2026-12-24）借鉴 WT-Bot 的单行标题、对话气泡与伸缩输入栏，给手机键盘和消息留出空间。切换已开标签与调用命令需要先点标题，桌面布局保持不变。
 - v2.1（2026-12-19，UI 风格分化与核心控件重制，审计见 `docs/design/audit-2026-12.md`）：
   **改什么**：① 将 5 套 Web 主题按 `ui-design` 风格库分化为五种完整设计人格（`obsidian` = Noir Technical 碳石墨点阵、`emerald` = Neon Terminal 纯黑锐角网格 + 等宽控件字、`violet` = Twilight Studio 抬升暮紫 + 极光晕 + 柔角毛玻璃、`precisionLight` = Swiss Studio 纯净无底纹白纸 + 轻阴影抬升、`warmPaper` = Warm Editorial 亚麻暖纸 + 象牙白卡片 + 500 字重衬线标题），全量文本/表面对比度经自动化 WCAG AA 单测锁定（≥ 4.74:1）；② 重制主要控件：用无障碍自定义 Popover Picker 替代 Command-Dock 原生 `<select>`，统一凹槽分段控件（检查器 / Diff / 语言），重制用户消息卡（去告警式左粗边）、工具执行卡（消除三图标堆叠与三层套盒）、Diff 行内柔和高亮、Launchpad 图标任务卡、Usage KPI 仪表卡、命令面板与 Settings 迷你工作台主题预览卡；③ 清理全部 <12px 违规字号，并使文档与 960px 流宽 / 360px 检查器对齐。
   **为什么**：v2.0 实拍审计显示 5 套主题仅替换强调色、辨识度弱，且原生 `<select>`、散落分段按钮、三层套盒工具卡与刺眼实心 diff 高亮拉低了整体工具质感。

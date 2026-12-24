@@ -14,6 +14,17 @@ export const en = {
 		clear: "Clear",
 		disconnected: "Disconnected",
 	},
+	phone: {
+		ask: "Ask Pi",
+		welcome: "What shall we work on?",
+		explore: "Explore this project",
+		review: "Review changes",
+		explorePrompt: "Walk me through this project and how to run it.",
+		reviewPrompt: "Review my changes for potential problems and missing tests.",
+		switchTabs: "Switch tabs",
+		choose: "Choose a workspace to chat with Pi",
+		connect: "Connect to Pi on your computer",
+	},
 	chat: {
 		placeholder: "Message Pi…",
 		placeholderStreaming: "⚡ steer now · ⏱ follow up…",
@@ -207,6 +218,7 @@ export const en = {
 		noMatches: "No sessions match",
 	},
 	agentList: {
+		searchLabel: "Search by name or message",
 		searchPlaceholder: "Search sessions…",
 		empty: "No sessions",
 		emptyIn: "workspace",

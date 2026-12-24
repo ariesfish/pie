@@ -58,7 +58,7 @@ export function StreamItemRow({ item }: { item: StreamItem }) {
 function UserRow({ text }: { text: string }) {
 	return (
 		<View style={styles.userRow}>
-			<Text style={styles.userText}>{text}</Text>
+			<Text selectable style={styles.userText}>{text}</Text>
 		</View>
 	);
 }
@@ -215,21 +215,21 @@ function ToolCallRow({ item }: { item: StreamItem & { kind: "tool_call" } }) {
 const styles = StyleSheet.create((theme) => ({
 	userRow: {
 		alignSelf: "flex-end",
-		// paseo userMessageStylesheet: quiet grey bubble, no border, snipped
-		// top-right corner (paseo.png first-flight spec measured #E9E9E6).
-		backgroundColor: theme.colors.surface2,
-		borderRadius: theme.borderRadius.xl,
-		borderTopRightRadius: theme.borderRadius.sm,
-		paddingVertical: theme.spacing[2],
-		paddingHorizontal: theme.spacing[3],
-		maxWidth: "84%",
+		backgroundColor: { xs: theme.colors.phoneMist, md: theme.colors.surface2 },
+		borderRadius: { xs: theme.borderRadius.phoneBubble, md: theme.borderRadius.xl },
+		borderTopRightRadius: { xs: theme.borderRadius.phoneBubble, md: theme.borderRadius.sm },
+		borderBottomRightRadius: { xs: theme.borderRadius.md, md: theme.borderRadius.xl },
+		paddingVertical: { xs: theme.spacing[3], md: theme.spacing[2] },
+		paddingHorizontal: { xs: theme.spacing[4], md: theme.spacing[3] },
+		marginVertical: { xs: theme.spacing[2], md: 0 },
+		maxWidth: { xs: "88%", md: "84%" },
 	},
 	userText: {
-		color: theme.colors.foreground,
-		fontSize: theme.fontSize.content,
-		lineHeight: Math.round(theme.fontSize.content * 1.62),
+		color: { xs: theme.colors.phoneInk, md: theme.colors.foreground },
+		fontSize: { xs: theme.fontSize.lg, md: theme.fontSize.content },
+		lineHeight: { xs: 26, md: Math.round(theme.fontSize.content * 1.62) },
 	},
-	assistantWrap: { alignSelf: "stretch", maxWidth: "100%" },
+	assistantWrap: { alignSelf: "stretch", maxWidth: "100%", paddingTop: { xs: theme.spacing[2], md: 0 } },
 	// Quiet rail shared by thought + tool rows: process chrome reads as one
 	// indented, left-railed block family — distinct from prose and user
 	// bubbles without any card chrome (paseo.png grammar kept, rail added).
@@ -246,7 +246,7 @@ const styles = StyleSheet.create((theme) => ({
 		alignItems: "center",
 		gap: theme.spacing[1.5],
 		paddingVertical: 2,
-		minHeight: 24,
+		minHeight: { xs: 44, md: 24 },
 	},
 	// UI labels inside the transcript sit on the 13px "ui" tier; the type
 	// scale's floor (12) is what the theme exposes, so labels ride on the
@@ -295,7 +295,7 @@ const styles = StyleSheet.create((theme) => ({
 		gap: theme.spacing[2],
 		paddingHorizontal: theme.spacing[2],
 		paddingVertical: theme.spacing[1.5],
-		minHeight: 28,
+		minHeight: { xs: 44, md: 28 },
 		backgroundColor: theme.colors.surfaceCode,
 		borderBottomWidth: theme.borderWidth[1],
 		borderBottomColor: theme.colors.border,

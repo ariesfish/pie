@@ -14,6 +14,17 @@ export const zhCN = {
 		clear: "清空",
 		disconnected: "已断开",
 	},
+	phone: {
+		ask: "问问 Pi",
+		welcome: "今天想做什么？",
+		explore: "读懂这个项目",
+		review: "检查当前改动",
+		explorePrompt: "帮我梳理这个项目的结构和运行方式。",
+		reviewPrompt: "帮我检查当前改动，指出潜在问题和遗漏的测试。",
+		switchTabs: "切换页面",
+		choose: "选择工作区，开始和 Pi 对话",
+		connect: "连接到电脑上的 Pi",
+	},
 	chat: {
 		placeholder: "给 Pi 发消息…",
 		placeholderStreaming: "⚡ 立即引导 · ⏱ 等待后续…",
@@ -207,6 +218,7 @@ export const zhCN = {
 		noMatches: "没有匹配的会话",
 	},
 	agentList: {
+		searchLabel: "按名称或消息搜索",
 		searchPlaceholder: "搜索会话…",
 		empty: "暂无会话",
 		emptyIn: "工作区",

@@ -3,11 +3,11 @@
 // the ported mobile-panels shell — sessions drawer (left), explorer drawer
 // (right), home surface in the middle with edge-swipe open gestures.)
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { usePathname } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { Menu } from "lucide-react-native";
+import { ArrowLeft, Menu } from "lucide-react-native";
 import { GestureDetector, Gesture } from "react-native-gesture-handler";
 
 import { LeftSidebar } from "@/components/layout/left-sidebar";
@@ -114,12 +114,21 @@ function MobileHomeSurface({ children }: { children: ReactNode }) {
 
 /** Compact explorer drawer: the shared inspector mode control + content. */
 function MobileExplorerRail() {
+	const { theme } = useUnistyles();
+	const { t } = useTranslation();
 	const explorerMode = useTabsStore((s) => s.explorerMode);
 	const setExplorerMode = useTabsStore((s) => s.setExplorerMode);
 	const mode: InspectorMode = explorerMode ?? "files";
 
 	return (
 		<View style={styles.explorerRail}>
+			<View style={styles.drawerTitle}>
+				<Pressable style={styles.headerIcon} accessibilityRole="button" accessibilityLabel={t("common.back")}
+					onPress={() => useTabsStore.getState().showMobileHome()}>
+					<ArrowLeft size={21} color={theme.colors.phoneInk} />
+				</Pressable>
+				<Text style={styles.drawerText}>{t(`workspace.rail.${mode}`)}</Text>
+			</View>
 			<InspectorModeControl mode={mode} onChange={setExplorerMode} />
 			<ExplorerPane mode={mode} />
 		</View>
@@ -133,12 +142,12 @@ export function MobileSessionsButton() {
 	const showMobileSessions = useTabsStore((s) => s.showMobileSessions);
 	return (
 		<Pressable
-			hitSlop={6}
+			accessibilityRole="button"
 			onPress={showMobileSessions}
 			accessibilityLabel={t("sessions.title")}
 			style={styles.headerIcon}
 		>
-			<Menu size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+			<Menu size={22} color={theme.colors.phoneInk} strokeWidth={1.5} />
 		</Pressable>
 	);
 }
@@ -157,17 +166,17 @@ const styles = StyleSheet.create((theme) => ({
 	hidden: {
 		display: "none",
 	},
+	drawerTitle: { flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: theme.spacing[2] },
+	drawerText: { fontSize: theme.fontSize.xl, fontWeight: theme.fontWeight.semibold, color: theme.colors.phoneInk },
 	explorerRail: {
 		flex: 1,
-		backgroundColor: theme.colors.surfaceSidebar,
+		backgroundColor: theme.colors.phonePaper,
 	},
 	headerIcon: {
 		width: { xs: 44, md: 28 },
 		height: { xs: 44, md: 28 },
 		alignItems: "center",
 		justifyContent: "center",
-		borderRadius: theme.borderRadius.md,
-		borderWidth: theme.borderWidth[1],
-		borderColor: theme.colors.border,
+		borderRadius: theme.borderRadius.full,
 	},
 }));

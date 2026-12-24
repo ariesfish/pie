@@ -2,14 +2,14 @@
 // draft state (input value) is separated from submission flow (delivery
 // decision + send), and streaming forces an explicit steer/followUp choice
 // instead of guessing. Rendering is Pie-specific and unistyles-themed.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useImperativeHandle, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { Brain, ChevronDown, Cpu } from "lucide-react-native";
 import type { ModelCatalogItem, ThinkingLevel } from "@pie/protocol";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { DEFAULT_CONTENT_MAX_WIDTH } from "@/styles/theme";
 import { useTranslation } from "react-i18next";
-import { ArrowBigUp, CornerDownLeft, Layers, X, Zap } from "lucide-react-native";
+import { ArrowUp, CornerDownLeft, Layers, X, Zap } from "lucide-react-native";
 import {
 	AttachStrip,
 	AttachButton,
@@ -34,7 +34,9 @@ import {
 	type SendDisposition,
 } from "@/stores/connection-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
-import { Button } from "@/components/ui/button";
+import { PhoneOption, PhoneSheet } from "@/components/ui/phone-sheet";
+import { isWeb } from "@/constants/platform";
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { WidgetView } from "@/components/widgets/widget-view";
 import { splitWidgetsByPlacement } from "@/components/widgets/widget-model";
 import type { TextInputInstance } from "react-native";
@@ -77,11 +79,17 @@ async function indexWorkspaceFiles(
 	return files.sort();
 }
 
+export interface ComposerHandle {
+	appendPrompt(text: string): void;
+}
+
 export function Composer({
+	ref,
 	sessionId: sessionIdProp,
 	slotId,
 	onInteract,
 }: {
+	ref?: Ref<ComposerHandle>;
 	sessionId?: string | null;
 	slotId?: string;
 	onInteract?: () => void;
@@ -124,7 +132,28 @@ export function Composer({
 	const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
 	const [filesLoading, setFilesLoading] = useState(false);
 	const [queuedTip, setQueuedTip] = useState(false);
-	const [height] = useState(72);
+	const compact = useIsCompactFormFactor();
+	const [focused, setFocused] = useState(false);
+	const [inputHeight, setInputHeight] = useState(44);
+	// Web scrollHeight is at least the previous height. Measure at one
+	// row so removing lines can shrink the same editor without remounting.
+	useLayoutEffect(() => {
+		if (!compact || !isWeb) return;
+		const node = document.getElementById(inputDomId);
+		if (!node) return;
+		const previous = node.style.height;
+		node.style.height = "auto";
+		const height = node.scrollHeight;
+		node.style.height = previous;
+		setInputHeight(Math.max(44, Math.min(140, height)));
+	}, [compact, draft, focused, inputDomId]);
+
+	useImperativeHandle(ref, () => ({
+		appendPrompt(text) {
+			setDraft((current) => current ? current + "\n" + text : text);
+			inputRef.current?.focus();
+		},
+	}), []);
 	const [modelMenu, setModelMenu] = useState(false);
 	const [thinkingMenu, setThinkingMenu] = useState(false);
 	const models = useConnectionStore((s) => s.models);
@@ -253,10 +282,6 @@ export function Composer({
 		}
 	}, [mentionDismissedAt, rawMention]);
 
-	// Composer height: fixed comfortable minimum; the multiline TextInput
-	// grows with content (grip-drag resizing moves to W5 as an invisible
-	// edge affordance — the handle itself read as noise; paseo.png has no
-	// such grip).
 	const tipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	useEffect(() => () => {
@@ -332,7 +357,7 @@ export function Composer({
 					}
 				}
 			}
-			if (event.key !== "Enter" || event.shiftKey) return;
+			if (compact || event.key !== "Enter" || event.shiftKey) return;
 			event.preventDefault();
 			submitRef.current?.(streaming ? "followUp" : "auto");
 		};
@@ -363,7 +388,7 @@ export function Composer({
 			node.removeEventListener("keydown", onKeyDown);
 			node.removeEventListener("paste", onPaste as EventListener);
 		};
-	}, [streaming, sessionId, inputDomId, slotId]);
+	}, [streaming, sessionId, inputDomId, slotId, compact]);
 
 	// Web drag-and-drop image attach on the Composer card.
 	useEffect(() => {
@@ -443,8 +468,11 @@ export function Composer({
 		);
 	}
 
+	const expanded = !compact || focused || draft.length > 0 || images.length > 0 || streaming || modelMenu || thinkingMenu;
+	const disabled = compact && !draft.trim() && !images.length;
+	const placeholder = streaming ? t("chat.placeholderStreaming") : compact ? t("phone.ask") : t("chat.placeholder");
 	return (
-		<View style={styles.root}>
+		<View style={[styles.root, compact && styles.phoneRoot, compact && expanded && styles.editing]}>
 			{queuedTip && <Text style={styles.tip}>{t("chat.queue")} · ok</Text>}
 			<View style={styles.cardAnchor}>
 				{activeMention ? (
@@ -458,23 +486,37 @@ export function Composer({
 				<View
 					nativeID={cardDomId}
 					testID="composer-card"
-					style={[styles.card, dragOver && styles.cardDragOver]}
+					style={[styles.card, compact && styles.phoneCard, compact && focused && styles.focused, dragOver && styles.cardDragOver]}
 				>
 					{dragOver ? (
 						<Text style={styles.dropHint} testID="composer-drop-hint">
 							{t("chat.dropImagesHint")}
 						</Text>
 					) : null}
-					{/* paseo.png composer: borderless multiline field on the card,
-					    the affordance (attach / model / thinking / send) runs along
-					    the bottom edge of the card. */}
+					{/* Keep the input mounted while the buttons move below it, preserving IME composition. */}
 					<TextInput
 						nativeID={inputDomId}
-						placeholder={streaming ? t("chat.placeholderStreaming") : t("chat.placeholder")}
+						placeholder={placeholder}
+						accessibilityLabel={placeholder}
+						// Only the web textarea needs an initial row count for scrollHeight.
+						// Native editors measure all lines via onContentSizeChange.
+						numberOfLines={compact && isWeb ? 1 : undefined}
 						placeholderTextColor={theme.colors.foregroundExtraMuted}
 						multiline
 						value={draft}
-						onFocus={onInteract}
+						onFocus={() => {
+							setFocused(true);
+							onInteract?.();
+						}}
+						onBlur={(event) => {
+							// A toolbar click on web blurs the editor before the click fires.
+							const next = "relatedTarget" in event ? event.relatedTarget : null;
+							if (compact && isWeb && next instanceof Node && document.getElementById(cardDomId)?.contains(next)) return;
+							setFocused(false);
+						}}
+						onContentSizeChange={compact && !isWeb ? (event) => {
+							setInputHeight(Math.max(44, Math.min(140, event.nativeEvent.contentSize.height)));
+						} : undefined}
 						onChangeText={(next) => {
 							setDraft(next);
 							if (typeof document !== "undefined") {
@@ -487,9 +529,14 @@ export function Composer({
 						onSelectionChange={(e) => {
 							setCursorPos(e.nativeEvent.selection.end);
 						}}
-						style={[styles.input, { minHeight: height }]}
+						style={[
+							styles.input,
+							compact ? styles.phoneInput : { minHeight: 72 },
+							compact && { height: draft ? inputHeight : 44 },
+							compact && !expanded && styles.foldedInput,
+						]}
 						ref={inputRef}
-						onSubmitEditing={() => {
+						onSubmitEditing={compact ? undefined : () => {
 							void submit("auto");
 						}}
 					/>
@@ -499,70 +546,82 @@ export function Composer({
 						label={t("chat.removeImage")}
 					/>
 					{draft.length > 4000 && <Text style={styles.limit}>{draft.length}/∞</Text>}
-					<View style={styles.cardBar}>
+					<View style={[styles.cardBar, compact && styles.phoneBar, !expanded && styles.foldedBar]}
+						pointerEvents="box-none">
 						<AttachButton
 							label={t("chat.attachImage")}
 							currentCount={images.length}
 							onAttach={handleAttachResult}
 						/>
-					<AgentControlsRow
-						models={models}
-						pendingModel={pendingModel}
-						pendingThinking={pendingThinking}
-						onPickModel={(m) => {
-							setPendingModel(m);
-							setModelMenu(false);
-						}}
-						onPickThinking={(l) => {
-							setPendingThinking(l);
-							setThinkingMenu(false);
-						}}
-						modelMenu={modelMenu}
-						thinkingMenu={thinkingMenu}
-						onToggleModelMenu={() => {
-							setModelMenu((v) => !v);
-							setThinkingMenu(false);
-						}}
-						onToggleThinkingMenu={() => {
-							setThinkingMenu((v) => !v);
-							setModelMenu(false);
-						}}
-					/>
-					<View style={styles.cardBarSpacer} />
-					{streaming ? (
-						<View style={styles.choices}>
+						{expanded && <AgentControlsRow
+							compact={compact}
+							models={models}
+							pendingModel={pendingModel}
+							pendingThinking={pendingThinking}
+							onPickModel={(m) => {
+								setPendingModel(m);
+								setModelMenu(false);
+							}}
+							onPickThinking={(l) => {
+								setPendingThinking(l);
+								setThinkingMenu(false);
+							}}
+							modelMenu={modelMenu}
+							thinkingMenu={thinkingMenu}
+							onToggleModelMenu={() => {
+								setModelMenu((v) => !v);
+								setThinkingMenu(false);
+							}}
+							onToggleThinkingMenu={() => {
+								setThinkingMenu((v) => !v);
+								setModelMenu(false);
+							}}
+						/>}
+						<View pointerEvents="none" style={styles.cardBarSpacer} />
+						{streaming ? (
+							<View style={styles.choices}>
+								<Pressable
+									style={[styles.choice, styles.stop]}
+									accessibilityRole="button"
+									accessibilityLabel={t("chat.stop")}
+									onPress={() => void abortRun(sessionId)}
+								>
+									<X size={15} color={theme.colors.foreground} strokeWidth={1.75} />
+								</Pressable>
+								<Pressable
+									style={[styles.choice, styles.steer, compact && styles.phoneSteer]}
+									accessibilityRole="button"
+									accessibilityLabel={t("chat.steer")}
+									onPress={() => void submit("steer")}
+								>
+									<Zap size={15} color={theme.colors.onStrong} strokeWidth={1.5} />
+								</Pressable>
+								<Pressable
+									style={styles.choice}
+									accessibilityRole="button"
+									accessibilityLabel={t("chat.followUp")}
+									onPress={() => void submit("followUp")}
+								>
+									<Layers size={15} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+								</Pressable>
+							</View>
+						) : (
 							<Pressable
-								style={[styles.choice, styles.stop]}
-								accessibilityLabel={t("chat.stop")}
-								onPress={() => void abortRun(sessionId)}
+								accessibilityRole="button"
+								disabled={disabled}
+								accessibilityState={{ disabled }}
+								style={({ pressed }) => [styles.sendRound, compact && styles.phoneSend, pressed && { opacity: 0.8 }]}
+								accessibilityLabel={t("common.send")}
+								onPress={() => void submit("auto")}
 							>
-								<X size={15} color={theme.colors.foreground} strokeWidth={1.75} />
+								{compact ? (
+									<View style={[styles.sendDisc, disabled && styles.sendDisabled]}>
+										<ArrowUp size={21} color={disabled ? theme.colors.foregroundExtraMuted : theme.colors.onStrong} strokeWidth={1.8} />
+									</View>
+								) : <CornerDownLeft size={16} color={theme.colors.onStrong} strokeWidth={1.75} />}
 							</Pressable>
-							<Pressable
-								style={[styles.choice, styles.steer]}
-								accessibilityLabel={t("chat.steer")}
-								onPress={() => void submit("steer")}
-							>
-								<Zap size={15} color={theme.colors.onStrong} strokeWidth={1.5} />
-							</Pressable>
-							<Pressable
-								style={styles.choice}
-								accessibilityLabel={t("chat.followUp")}
-								onPress={() => void submit("followUp")}
-							>
-								<Layers size={15} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
-							</Pressable>
-						</View>
-					) : (
-						<Pressable
-							style={({ pressed }) => [styles.sendRound, pressed && { opacity: 0.8 }]}
-							accessibilityLabel={t("common.send")}
-							onPress={() => void submit("auto")}
-						>
-							<CornerDownLeft size={16} color={theme.colors.onStrong} strokeWidth={1.75} />
-						</Pressable>
-					)}
-				</View>
+						)}
+					</View>
 				</View>
 			</View>
 			{belowWidgets.length > 0 ? (
@@ -590,6 +649,7 @@ const THINKING_LEVELS: ThinkingLevel[] = [
 
 /** Paseo agent-controls row (subset): model picker + thinking level picker. */
 function AgentControlsRow({
+	compact,
 	models,
 	pendingModel,
 	pendingThinking,
@@ -600,6 +660,7 @@ function AgentControlsRow({
 	onToggleModelMenu,
 	onToggleThinkingMenu,
 }: {
+	compact: boolean;
 	models: ModelCatalogItem[];
 	pendingModel: ModelCatalogItem | null;
 	pendingThinking: ThinkingLevel | null;
@@ -614,6 +675,38 @@ function AgentControlsRow({
 	const { theme } = useUnistyles();
 	const modelLabel = pendingModel ? `${pendingModel.provider}/${pendingModel.id}` : t("controls.modelDefault");
 	const thinkingLabel = pendingThinking ?? t("controls.thinkingDefault");
+	if (compact) {
+		return (
+			<View style={[styles.controlsRow, styles.phoneControls]} testID="phone-agent-controls">
+				<Pressable accessibilityRole="button" accessibilityLabel={modelLabel}
+					style={styles.phoneControl} onPress={onToggleModelMenu}>
+					<Cpu size={19} color={pendingModel ? theme.colors.phoneTint : theme.colors.foregroundMuted} />
+				</Pressable>
+				<Pressable accessibilityRole="button" accessibilityLabel={thinkingLabel}
+					style={styles.phoneControl} onPress={onToggleThinkingMenu}>
+					<Brain size={19} color={pendingThinking ? theme.colors.phoneTint : theme.colors.foregroundMuted} />
+				</Pressable>
+				{modelMenu && (
+					<PhoneSheet title={t("controls.modelDefault")} onClose={onToggleModelMenu}>
+						{!models.length && <Text style={styles.menuEmpty}>{t("controls.modelEmpty")}</Text>}
+						{models.map((model) => (
+							<PhoneOption key={model.provider + "/" + model.id} label={model.provider + "/" + model.id}
+								selected={pendingModel?.provider === model.provider && pendingModel.id === model.id}
+								onPress={() => onPickModel(model)} />
+						))}
+					</PhoneSheet>
+				)}
+				{thinkingMenu && (
+					<PhoneSheet title={t("controls.thinkingDefault")} onClose={onToggleThinkingMenu}>
+						{THINKING_LEVELS.map((level) => (
+							<PhoneOption key={level} label={level} selected={pendingThinking === level}
+								onPress={() => onPickThinking(level)} />
+						))}
+					</PhoneSheet>
+				)}
+			</View>
+		);
+	}
 	return (
 		<View style={styles.controlsRow}>
 			<Pressable style={styles.chip} onPress={onToggleModelMenu}>
@@ -664,6 +757,32 @@ function AgentControlsRow({
 }
 
 const styles = StyleSheet.create((theme) => ({
+	phoneRoot: {
+		borderTopWidth: 0, backgroundColor: theme.colors.phonePaper,
+		paddingHorizontal: theme.spacing[4], paddingBottom: theme.spacing[4],
+	},
+	editing: { paddingHorizontal: theme.spacing[3], paddingBottom: theme.spacing[2] },
+	phoneCard: {
+		borderRadius: theme.borderRadius.phoneComposer, borderColor: theme.colors.phoneWash,
+		paddingVertical: theme.spacing[1], paddingHorizontal: theme.spacing[1],
+	},
+	focused: { borderColor: theme.colors.phoneTint },
+	phoneInput: {
+		fontSize: theme.fontSize.lg, color: theme.colors.phoneInk, lineHeight: 24, paddingVertical: theme.spacing[2] + theme.spacing[0.5],
+		minHeight: 44, textAlignVertical: "top", outlineWidth: 0, outlineStyle: "solid",
+	},
+	foldedInput: { marginHorizontal: 44, textAlign: "center", paddingHorizontal: 0 },
+	phoneBar: { paddingHorizontal: 0, paddingBottom: 0, gap: 0 },
+	foldedBar: { position: "absolute", bottom: theme.spacing[1], left: theme.spacing[1], right: theme.spacing[1] },
+	phoneControls: { gap: 0 },
+	phoneSteer: { backgroundColor: theme.colors.phoneTint, borderColor: theme.colors.phoneTint },
+	phoneControl: { width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+	phoneSend: { backgroundColor: "transparent" },
+	sendDisc: {
+		width: 36, height: 36, borderRadius: theme.borderRadius.full, alignItems: "center",
+		justifyContent: "center", backgroundColor: theme.colors.phoneTint,
+	},
+	sendDisabled: { backgroundColor: theme.colors.phoneWash },
 	// Element sits on the canvas column; the card is the elevated layer, so
 	// the root itself carries no shadow and no hard seam.
 	root: {
@@ -727,8 +846,8 @@ const styles = StyleSheet.create((theme) => ({
 		borderRadius: theme.borderRadius.md,
 		borderWidth: theme.borderWidth[1],
 		borderColor: theme.colors.border,
-		width: 28,
-		height: 28,
+		width: { xs: 44, md: 28 },
+		height: { xs: 44, md: 28 },
 		alignItems: "center",
 		justifyContent: "center",
 	},

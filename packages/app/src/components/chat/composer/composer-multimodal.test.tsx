@@ -9,7 +9,7 @@ import "@/i18n/i18next";
 import { ToastProvider } from "@/contexts/toast-context";
 import { useConnectionStore } from "@/stores/connection-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
-import { Composer } from "@/components/chat/composer";
+import { Composer, type ComposerHandle } from "@/components/chat/composer";
 import {
 	MAX_COMPOSER_IMAGE_BYTES,
 	MAX_COMPOSER_IMAGES,
@@ -34,8 +34,9 @@ vi.mock("@/components/markdown/renderer", () => ({
 	MarkdownRenderer: ({ text }: { text: string }) => React.createElement("span", null, text),
 }));
 
+const compact = vi.hoisted(() => vi.fn(() => false));
 vi.mock("@/constants/layout", () => ({
-	useIsCompactFormFactor: () => false,
+	useIsCompactFormFactor: compact,
 	HEADER_INNER_HEIGHT: 44,
 	HEADER_INNER_HEIGHT_MOBILE: 48,
 	HEADER_TOP_PADDING_MOBILE: 0,
@@ -44,11 +45,69 @@ vi.mock("@/constants/layout", () => ({
 describe("Composer multimodal attachments & @ file mentions (T-004)", () => {
 	beforeEach(() => {
 		vi.stubGlobal("React", React);
+		compact.mockReturnValue(false);
 	});
 
 	afterEach(() => {
 		cleanup();
 		vi.restoreAllMocks();
+	});
+
+	it("expands one phone editor without losing the draft or sending on a return key", () => {
+		compact.mockReturnValue(true);
+		const sendPrompt = vi.fn();
+		useConnectionStore.setState({ sessionId: "phone", streaming: false, widgets: {}, models: [], sendPrompt });
+		render(<Composer />);
+		const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+		expect(screen.queryByTestId("phone-agent-controls")).toBeNull();
+		const send = screen.getByLabelText("Send");
+		expect(send.getAttribute("aria-disabled")).toBe("true");
+		fireEvent.focus(input);
+		expect(screen.getByTestId("phone-agent-controls")).toBeTruthy();
+		fireEvent.change(input, { target: { value: "看看改动" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+		fireEvent.blur(input);
+		expect(screen.getByRole("textbox")).toBe(input);
+		expect(input.value).toBe("看看改动");
+		expect(sendPrompt).not.toHaveBeenCalled();
+	});
+
+	it("adds a starter to the selected phone draft without overwriting or sending it", () => {
+		compact.mockReturnValue(true);
+		const sendPrompt = vi.fn();
+		useConnectionStore.setState({ sessionId: "phone", streaming: false, widgets: {}, models: [], sendPrompt });
+		const editor = React.createRef<ComposerHandle>();
+		render(<Composer ref={editor} />);
+		const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+		fireEvent.change(input, { target: { value: "Keep my notes" } });
+		act(() => editor.current?.appendPrompt("Review changes"));
+		expect(input.value).toBe("Keep my notes\nReview changes");
+		expect(document.activeElement).toBe(input);
+		expect(sendPrompt).not.toHaveBeenCalled();
+	});
+
+	it("keeps stop, steer and follow-up independent while the phone is streaming", async () => {
+		compact.mockReturnValue(true);
+		const abortRun = vi.fn();
+		const sendPrompt = vi.fn().mockResolvedValue("rejected");
+		useConnectionStore.setState({
+			sessionId: "phone", streaming: true, widgets: {}, models: [], sendPrompt, abortRun,
+		});
+		render(<Composer />);
+		expect(screen.queryByLabelText("Send")).toBeNull();
+		const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+		fireEvent.change(input, { target: { value: "draft" } });
+		await act(async () => {
+			fireEvent.click(screen.getByLabelText("Steer now"));
+			fireEvent.click(screen.getByLabelText("Follow up"));
+			fireEvent.click(screen.getByLabelText("Stop run"));
+		});
+		expect(sendPrompt.mock.calls).toEqual([
+			["draft", "steer", undefined, "phone"],
+			["draft", "followUp", undefined, "phone"],
+		]);
+		expect(abortRun).toHaveBeenCalledWith("phone");
+		expect(input.value).toBe("draft");
 	});
 
 	it("enforces image mime type, 5 MiB per-file limit, and 8-image message cap", () => {

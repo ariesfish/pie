@@ -66,6 +66,8 @@ export const BORDER_RADIUS = {
 	lg: 10,
 	xl: 14,
 	"2xl": 16,
+	phoneBubble: 24,
+	phoneComposer: 26,
 	full: 999,
 } as const;
 
@@ -247,6 +249,11 @@ export function buildLightTheme(semanticColors: ReturnType<typeof buildSemanticC
 		colorScheme: "light" as const,
 		colors: {
 			...semanticColors,
+			phonePaper: "#FEFDFB",
+			phoneInk: "#222825",
+			phoneMist: "#EBF2EE",
+			phoneWash: "#F3F3EF",
+			phoneTint: "#216D60",
 			// Syntax groups come from @getpaseo/highlight (light set).
 			syntax: lightHighlightColors,
 		},

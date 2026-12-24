@@ -3,11 +3,12 @@
 // surface, the shared files/changes panels, and the sticky new-tab creator.
 // Multi-session split panes acquire/release their target.sessionId through
 // connection-store's concurrent pool.)
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { GitCompare, MessageSquare, FolderOpen, Plus } from "lucide-react-native";
 
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { ChatList } from "@/components/chat/chat-list";
-import { Composer } from "@/components/chat/composer";
+import { Composer, type ComposerHandle } from "@/components/chat/composer";
 import { FilesPanel } from "@/components/panels/files-panel";
 import { ChangesPanel } from "@/components/panels/changes-panel";
 import { NewSessionPanel } from "@/components/layout/new-session-panel";
@@ -41,6 +42,8 @@ function collectVisibleSplitSessions(
 }
 
 function SessionPanel({ target }: PanelProps<"session">) {
+	const compact = useIsCompactFormFactor();
+	const composer = useRef<ComposerHandle>(null);
 	const conn = useConnectionStore((s) => s.conn);
 	const isSplitConcurrent = useTabsStore((s) => {
 		const visible = collectVisibleSplitSessions(s.layout.root, s.tabs);
@@ -73,10 +76,11 @@ function SessionPanel({ target }: PanelProps<"session">) {
 
 	return (
 		<>
-			<ChatList sessionId={target.sessionId} />
+			<ChatList sessionId={target.sessionId} onPrompt={(text) => composer.current?.appendPrompt(text)} />
 			<Composer
+				ref={composer}
 				sessionId={target.sessionId}
-				slotId={isSplitConcurrent ? `pane-${target.sessionId}` : undefined}
+				slotId={compact || isSplitConcurrent ? `pane-${target.sessionId}` : undefined}
 				onInteract={handleInteract}
 			/>
 		</>

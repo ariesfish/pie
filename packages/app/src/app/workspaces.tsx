@@ -95,7 +95,7 @@ export default function WorkspacesScreen() {
 					<TextInput
 						style={styles.input}
 						placeholder={t("workspaces.pathPlaceholder")}
-						placeholderTextColor={theme.colors.border}
+						placeholderTextColor={theme.colors.foregroundExtraMuted}
 						value={pathInput}
 						onChangeText={setPathInput}
 						onSubmitEditing={() => void addWorkspace()}
@@ -162,7 +162,7 @@ export default function WorkspacesScreen() {
 }
 
 const styles = StyleSheet.create((theme) => ({
-	container: { flex: 1, backgroundColor: theme.colors.surface0 },
+	container: { flex: 1, backgroundColor: { xs: theme.colors.phonePaper, md: theme.colors.surface0 } },
 	header: {
 		flexDirection: "row",
 		alignItems: "center",
@@ -200,6 +200,7 @@ const styles = StyleSheet.create((theme) => ({
 	},
 	fieldLabel: { color: theme.colors.foregroundExtraMuted, fontSize: theme.fontSize.sm },
 	input: {
+		minHeight: { xs: 44, md: 0 }, fontSize: { xs: theme.fontSize.lg, md: theme.fontSize.base },
 		backgroundColor: theme.colors.surface1,
 		borderRadius: theme.borderRadius.lg,
 		borderWidth: theme.borderWidth[1],
@@ -213,7 +214,7 @@ const styles = StyleSheet.create((theme) => ({
 		alignItems: "center",
 		justifyContent: "center",
 		gap: theme.spacing[2],
-		backgroundColor: theme.colors.accent,
+		backgroundColor: { xs: theme.colors.phoneTint, md: theme.colors.accent },
 		borderRadius: theme.borderRadius.lg,
 		paddingVertical: theme.spacing[2],
 		minHeight: { xs: 44, md: 32 },
@@ -230,10 +231,10 @@ const styles = StyleSheet.create((theme) => ({
 		gap: 2,
 		minHeight: { xs: 44, md: 32 },
 	},
-	rowOn: { backgroundColor: theme.colors.surface2 },
+	rowOn: { backgroundColor: { xs: theme.colors.phoneMist, md: theme.colors.surface2 } },
 	rowPressed: { opacity: 0.7 },
 	rowMain: { flex: 1 },
-	rowTitle: { color: theme.colors.foreground, fontSize: theme.fontSize.sm },
+	rowTitle: { color: theme.colors.foreground, fontSize: { xs: theme.fontSize.lg, md: theme.fontSize.sm } },
 	rowTitleOn: { color: theme.colors.foreground, fontWeight: theme.fontWeight.semibold },
 	rowPath: { color: theme.colors.foregroundExtraMuted, fontSize: theme.fontSize.sm },
 	rowTag: {

@@ -1,10 +1,10 @@
 // Workspace screen (ADR-0009):
 // - Desktop (>= 720px): rendered through the declarative DesktopLayoutRenderer
 //   (shipped `coding` layout by default, with all built-in blocks registered).
-// - Compact (< 720px): keeps the fixed companion view (WorkspaceHeaderBar +
+// - Compact (< 720px): keeps the fixed companion view (PhoneHeader +
 //   SingleFocusedPane + mobile-panels left/right drawers).
 import { useEffect } from "react";
-import { Text, View } from "react-native";
+import { KeyboardAvoidingView, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { StyleSheet } from "react-native-unistyles";
 
@@ -14,9 +14,8 @@ import { CommandCenter } from "@/command-center/command-center";
 import { useCommandCenterStore } from "@/command-center/command-center-store";
 import { useWorkspaceCommandCenterRegistration } from "@/command-center/workspace-registration";
 import { SingleFocusedPane } from "@/components/layout/split-container";
-import { WorkspaceHeaderBar } from "@/components/layout/workspace-header-bar";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { isWeb } from "@/constants/platform";
+import { isIos, isWeb } from "@/constants/platform";
 import { ToastProvider } from "@/contexts/toast-context";
 import { DiffDocumentWorkspaceCacheProvider } from "@/git/diff-document/workspace-cache";
 import { DesktopLayoutRenderer } from "@/layout/desktop-layout-renderer";
@@ -63,7 +62,6 @@ export default function WorkspaceScreen() {
 		}
 	}, [routeWorkspaceId, conn]);
 
-	const workspaceName = (routeWorkspaceId ?? "Pie").split("/").filter(Boolean).pop() ?? "Pie";
 	const error = useConnectionStore((s) => s.error);
 
 	// Session-tab switches route through connection-store (snapshot resync).
@@ -98,8 +96,7 @@ export default function WorkspaceScreen() {
 			<DiffDocumentWorkspaceCacheProvider>
 				<CommandCenter />
 				{isCompact ? (
-					<View style={styles.compactColumn}>
-						<WorkspaceHeaderBar workspaceName={workspaceName} />
+					<KeyboardAvoidingView behavior={isIos ? "padding" : undefined} style={styles.compactColumn}>
 						{error ? (
 							<View style={styles.errorBar}>
 								<Text style={styles.errorText} numberOfLines={1}>
@@ -108,7 +105,7 @@ export default function WorkspaceScreen() {
 							</View>
 						) : null}
 						<SingleFocusedPane />
-					</View>
+					</KeyboardAvoidingView>
 				) : (
 					<DesktopLayoutRenderer />
 				)}
@@ -122,7 +119,7 @@ const styles = StyleSheet.create((theme) => ({
 	compactColumn: {
 		flex: 1,
 		minWidth: 0,
-		backgroundColor: theme.colors.surface0,
+		backgroundColor: theme.colors.phonePaper,
 	},
 	errorBar: {
 		paddingHorizontal: theme.spacing[3],

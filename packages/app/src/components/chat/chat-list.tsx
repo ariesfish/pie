@@ -5,9 +5,9 @@
 // the bottom-anchor transport (maintainVisibleContentPosition).
 // Paseo's view.tsx (fork/outline/tool-details) is a later W4 batch; the
 // weave here is the same skeleton at pie's vocabulary.
-import { useMemo, useRef } from "react";
-import { Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -25,9 +25,16 @@ import { buildAgentStreamRenderModel } from "@/agent-stream/model";
 import { isWeb } from "@/constants/platform";
 import { resolveStreamRenderStrategy } from "@/agent-stream/strategy-resolver";
 import type { StreamViewportHandle } from "@/agent-stream/strategy";
+import { PhoneMark } from "@/components/ui/phone-mark";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { FolderOpen, GitCompare } from "lucide-react-native";
 import { DEFAULT_CONTENT_MAX_WIDTH } from "@/styles/theme";
 
-export function ChatList({ sessionId: sessionIdProp }: { sessionId?: string | null } = {}) {
+export function ChatList({ sessionId: sessionIdProp, onPrompt }: {
+	sessionId?: string | null;
+	onPrompt?: (text: string) => void;
+} = {}) {
+	const compact = useIsCompactFormFactor();
 	const { t } = useTranslation();
 	const focusedSessionId = useConnectionStore((s) => s.sessionId);
 	const sessionIdNow = sessionIdProp ?? focusedSessionId;
@@ -104,6 +111,9 @@ export function ChatList({ sessionId: sessionIdProp }: { sessionId?: string | nu
 		!hasPermission;
 
 	if (streamEmpty) {
+		if (compact && onPrompt && !streaming && queued === 0) {
+			return <PhoneWelcome onPrompt={onPrompt} />;
+		}
 		return (
 			<View style={styles.emptyCenter} testID="chat-empty-state">
 				<Text style={styles.emptyText}>{t("chat.empty")}</Text>
@@ -166,10 +176,71 @@ export function ChatList({ sessionId: sessionIdProp }: { sessionId?: string | nu
 	);
 }
 
+function PhoneWelcome({ onPrompt }: { onPrompt: (text: string) => void }) {
+	const { t } = useTranslation();
+	const { theme } = useUnistyles();
+	const [height, setHeight] = useState<number | null>(null);
+	const short = height != null && height < 300;
+	const prompts = [
+		{ icon: FolderOpen, label: t("phone.explore"), prompt: t("phone.explorePrompt") },
+		{ icon: GitCompare, label: t("phone.review"), prompt: t("phone.reviewPrompt") },
+	];
+	return (
+		<ScrollView
+			style={styles.root}
+			onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+			contentContainerStyle={[styles.welcome, short && styles.shortWelcome]}
+			keyboardShouldPersistTaps="handled"
+			testID="chat-empty-state"
+		>
+			{!short && <PhoneMark />}
+			{!short && <Text style={styles.greeting}>{t("phone.welcome")}</Text>}
+			{prompts.map(({ icon: Icon, label, prompt }) => (
+				<Pressable
+					key={label}
+					accessibilityRole="button"
+					onPress={() => onPrompt(prompt)}
+					style={({ pressed }) => [styles.prompt, pressed && styles.pressed]}
+				>
+					<Icon size={18} color={theme.colors.phoneTint} strokeWidth={1.6} />
+					<Text style={styles.promptLabel}>{label}</Text>
+				</Pressable>
+			))}
+		</ScrollView>
+	);
+}
+
 const styles = StyleSheet.create((theme) => ({
+	welcome: {
+		flexGrow: 1,
+		alignItems: "center",
+		justifyContent: "center",
+		gap: theme.spacing[3],
+		padding: theme.spacing[6],
+	},
+	shortWelcome: { padding: theme.spacing[2], gap: theme.spacing[2] },
+	greeting: {
+		fontSize: theme.fontSize["3xl"],
+		fontWeight: theme.fontWeight.semibold,
+		color: theme.colors.phoneInk,
+		marginBottom: theme.spacing[3],
+		textAlign: "center",
+	},
+	prompt: {
+		flexDirection: "row",
+		gap: theme.spacing[2],
+		alignItems: "center",
+		minHeight: 44,
+		paddingHorizontal: theme.spacing[4],
+		paddingVertical: theme.spacing[2],
+		backgroundColor: theme.colors.phoneWash,
+		borderRadius: theme.borderRadius.full,
+	},
+	promptLabel: { flexShrink: 1, fontSize: theme.fontSize.content, color: theme.colors.phoneInk },
+	pressed: { backgroundColor: theme.colors.phoneMist },
 	root: { flex: 1 },
 	list: { flex: 1 },
-	content: { gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], paddingBottom: theme.spacing[3] },
+	content: { gap: theme.spacing[2], paddingHorizontal: { xs: theme.spacing[4], md: theme.spacing[3] }, paddingBottom: theme.spacing[3] },
 	// Pending-permission cards are the one floating layer in the transcript
 	// (DESIGN.md §Elevation), so the auxiliary block keeps its own rhythm and a
 	// small breathing gap above the first card.

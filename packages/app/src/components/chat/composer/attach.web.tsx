@@ -2,9 +2,7 @@
 // Picker, clipboard paste, and drag-and-drop all share `readImageFiles` with
 // size/count guardrails and `DESIGN.md` v1.8 theme tokens.
 import { useCallback, useRef } from "react";
-import { Image, Pressable, View } from "react-native";
-import { ImagePlus, X } from "lucide-react-native";
-import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import { AttachTrigger } from "./attach-ui";
 
 import {
 	validateIncomingImageFiles,
@@ -53,41 +51,13 @@ export async function readImageFiles(
 	};
 }
 
-export function AttachStrip(props: {
-	images: ComposerAttachment[];
-	onRemove(index: number): void;
-	label: string;
-}) {
-	const { theme } = useUnistyles();
-	if (props.images.length === 0) return null;
-	return (
-		<View style={styles.imageStrip} testID="composer-attach-strip">
-			{props.images.map((img, i) => (
-				<View
-					key={`${i}:${img.preview.slice(-24)}`}
-					style={styles.thumbWrap}
-					testID={`composer-attach-thumb-${i}`}
-				>
-					<Image source={{ uri: img.preview }} style={styles.thumbImg} />
-					<Pressable
-						style={styles.thumbRemove}
-						accessibilityLabel={props.label}
-						onPress={() => props.onRemove(i)}
-					>
-						<X size={10} color={theme.colors.accentForeground} strokeWidth={2} />
-					</Pressable>
-				</View>
-			))}
-		</View>
-	);
-}
+export { AttachStrip } from "./attach-ui";
 
 export function AttachButton(props: {
 	label: string;
 	currentCount?: number;
 	onAttach(result: ReadImageFilesResult): void;
 }) {
-	const { theme } = useUnistyles();
 	const pickerRef = useRef<HTMLInputElement | null>(null);
 	const propsRef = useRef(props);
 	propsRef.current = props;
@@ -124,50 +94,5 @@ export function AttachButton(props: {
 		input.click();
 	}, []);
 
-	return (
-		<Pressable
-			style={styles.attachBtn}
-			accessibilityLabel={props.label}
-			onPress={openPicker}
-		>
-			<ImagePlus size={16} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
-		</Pressable>
-	);
+	return <AttachTrigger label={props.label} onPress={openPicker} />;
 }
-
-const styles = StyleSheet.create((theme) => ({
-	imageStrip: {
-		flexDirection: "row",
-		flexWrap: "wrap",
-		gap: theme.spacing[2],
-		paddingHorizontal: theme.spacing[3],
-		paddingTop: theme.spacing[2],
-	},
-	thumbWrap: {
-		position: "relative",
-		borderRadius: theme.borderRadius.md,
-		overflow: "hidden",
-		borderWidth: theme.borderWidth[1],
-		borderColor: theme.colors.border,
-	},
-	thumbImg: { width: 64, height: 64 },
-	thumbRemove: {
-		position: "absolute",
-		top: 3,
-		right: 3,
-		width: 16,
-		height: 16,
-		borderRadius: theme.borderRadius.full,
-		backgroundColor: theme.colors.scrim,
-		alignItems: "center",
-		justifyContent: "center",
-	},
-	attachBtn: {
-		alignSelf: "flex-end",
-		padding: theme.spacing[2],
-		borderRadius: theme.borderRadius.md,
-		borderWidth: theme.borderWidth[1],
-		borderColor: theme.colors.border,
-		marginBottom: theme.spacing[1],
-	},
-}));

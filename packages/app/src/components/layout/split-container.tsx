@@ -17,6 +17,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
+import { PhoneHeader } from "./phone-header";
 import { RetainedPanel } from "@/components/retained-panel";
 import { createPaneFocusContextValue, PaneFocusProvider } from "@/panels/pane-focus";
 import { DraggableTabChip } from "@/components/layout/draggable-tab-chip";
@@ -188,41 +189,41 @@ function SplitPaneView({ pane, compact = false }: { pane: SplitPane; compact?: b
 
 	return (
 		<PaneFocusProvider value={paneFocusValue}>
-		<View style={[styles.pane, isActivePane && styles.paneFocused]}>
-			<Pressable
-				onPress={() => focusPane(pane.id)}
-				style={styles.paneHeaderHit}
-				accessibilityLabel={t("panels.focusPane", { id: pane.id })}
-			>
-				<View
-					style={[
-						styles.paneHeaderRow,
-						isActivePane && styles.paneHeaderRowFocused,
-					]}
-				>
-					<PaneTabsRow pane={pane} compact={compact} dimmed={!isActivePane} />
-					{!compact ? (
-						<View style={styles.paneActions}>
-							<PaneAction
-								label={t("panels.split")}
-								onPress={() => {
-									const tabId = pane.focusedTabId ?? pane.tabIds[0];
-									if (tabId) splitPaneWithTab(tabId, "right");
-								}}
-							>
-								<Columns2 size={12} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
-							</PaneAction>
-							{closable ? (
-								<PaneAction label={t("common.close")} onPress={() => closePane(pane.id)}>
-									<X size={12} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+			<View style={[styles.pane, isActivePane && styles.paneFocused, compact && styles.phonePane]}>
+				{compact ? <PaneTabsRow pane={pane} compact /> : (
+					<Pressable
+						onPress={() => focusPane(pane.id)}
+						style={styles.paneHeaderHit}
+						accessibilityLabel={t("panels.focusPane", { id: pane.id })}
+					>
+						<View
+							style={[
+								styles.paneHeaderRow,
+								isActivePane && styles.paneHeaderRowFocused,
+							]}
+						>
+							<PaneTabsRow pane={pane} compact={false} dimmed={!isActivePane} />
+							<View style={styles.paneActions}>
+								<PaneAction
+									label={t("panels.split")}
+									onPress={() => {
+										const tabId = pane.focusedTabId ?? pane.tabIds[0];
+										if (tabId) splitPaneWithTab(tabId, "right");
+									}}
+								>
+									<Columns2 size={12} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
 								</PaneAction>
-							) : null}
+								{closable ? (
+									<PaneAction label={t("common.close")} onPress={() => closePane(pane.id)}>
+										<X size={12} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+									</PaneAction>
+								) : null}
+							</View>
 						</View>
-					) : null}
-				</View>
-			</Pressable>
-			<DraggablePaneBody pane={pane} />
-		</View>
+					</Pressable>
+				)}
+				<DraggablePaneBody pane={pane} />
+			</View>
 		</PaneFocusProvider>
 	);
 }
@@ -303,6 +304,13 @@ function PaneTabsRow({
 	}
 
 	const { activeTabId } = useSplitDnd();
+	if (compact) {
+		const pages = pane.tabIds.flatMap((tabId) => {
+			const tab = tabs.find((entry) => entry.tabId === tabId);
+			return !tab || tab.target.kind === "new_tab" ? [] : [{ tabId, ...labelFor(tab) }];
+		});
+		return <PhoneHeader pages={pages} activeId={pane.focusedTabId} />;
+	}
 
 	return (
 		<SplitDropTarget paneId={pane.id} zone="pane" active={activeTabId !== null}>
@@ -344,7 +352,7 @@ function PaneTabsRow({
 								>
 									{label.title}
 								</Text>
-								{label.closable && !compact ? (
+								{label.closable ? (
 									<Pressable style={styles.tabClose} onPress={() => closeTab(tabId)} hitSlop={4}>
 										<X
 											size={11}
@@ -410,6 +418,7 @@ const styles = StyleSheet.create((theme) => ({
 		backgroundColor: theme.colors.surface0,
 	},
 	paneFocused: {},
+	phonePane: { backgroundColor: theme.colors.phonePaper },
 	paneHeaderHit: { flexGrow: 0 },
 	paneHeaderRow: {
 		flexDirection: "row",

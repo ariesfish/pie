@@ -30,6 +30,7 @@ import { MarkdownTableCellText } from "@/components/markdown-text-selection";
 import { getMarkdownListMarker, getMarkdownListSpacing } from "@/utils/markdown-list";
 import { markdownNodeContainsType } from "@/utils/markdown-ast";
 import { createMarkdownParser } from "@/utils/markdown-parser";
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { createCompactMarkdownStyles, createMarkdownStyles } from "@/styles/markdown-styles";
 import type { Theme } from "@/styles/theme";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -69,6 +70,10 @@ function markdownStyleMapping(theme: Theme): Partial<MarkdownWithStableRendererP
 
 function compactMarkdownStyleMapping(theme: Theme): Partial<MarkdownWithStableRendererProps> {
   return { style: createCompactMarkdownStyles(theme) };
+}
+
+function phoneMarkdownStyleMapping(theme: Theme): Partial<MarkdownWithStableRendererProps> {
+  return { style: createCompactMarkdownStyles(theme, true) };
 }
 
 // Serves PR comment bodies and the markdown file preview; agent chat passes its
@@ -186,7 +191,8 @@ function MarkdownFragment({
   allowedImageHandlers,
   topLevelMaxExceededItem,
 }: MarkdownRendererProps & { rules: RenderRules }) {
-  const uniProps = compact ? compactMarkdownStyleMapping : markdownStyleMapping;
+  const phone = useIsCompactFormFactor();
+  const uniProps = !compact ? markdownStyleMapping : phone ? phoneMarkdownStyleMapping : compactMarkdownStyleMapping;
   return (
     <ThemedMarkdown
       uniProps={uniProps}

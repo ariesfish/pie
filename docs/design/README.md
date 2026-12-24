@@ -10,6 +10,7 @@
 
 | 路径 | 作用 |
 |---|---|
+| [手机端改版对比](phone/compare.png) · [阅读与编辑](phone/chat.png) | v2.2 手机端的 Expo Web 触屏模拟截图，使用示例对话 |
 | `audit-2026-10.md` | 2026-10 UI 审计基线：观测 token、矛盾清单、实测对比度、真实缺陷 |
 | `variants/index.html` | 两套方案预览（quiet-saas / 暖纸），同一布局与导航收敛，仅换 token |
 | `references/paseo.png` | Paseo 参考截图（产品形态蓝本；来自 `docs/paseo-ui-reuse.md`） |

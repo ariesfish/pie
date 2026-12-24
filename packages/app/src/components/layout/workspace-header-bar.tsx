@@ -1,6 +1,5 @@
 /**
- * Workspace header bar — shared by the desktop `workspace_header` built-in
- * block and the compact companion shell (single source of truth, CONSTRAINTS C8).
+ * Workspace header bar — desktop `workspace_header` built-in block.
  *
  * Desktop enhancements (feature-workbench-hardening/T-001 & T-002):
  * - Compact `session.ext.status` chips when an extension publishes status text.
@@ -32,9 +31,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { findLayoutNode, resolveNodeState } from "@pie/protocol";
 
 import { useCommandCenterStore } from "@/command-center/command-center-store";
-import { MobileSessionsButton } from "@/components/layout/app-container";
 import { HeaderPopover } from "@/components/layout/header-popover";
-import { useIsCompactFormFactor } from "@/constants/layout";
 import { useConnectionStore } from "@/stores/connection-store";
 import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { sessionTitle, useSessionListStore } from "@/stores/session-list-store";
@@ -45,7 +42,6 @@ export function WorkspaceHeaderBar({ workspaceName: explicitName }: { workspaceN
 	const { theme } = useUnistyles();
 	const { t } = useTranslation();
 	const router = useRouter();
-	const isCompact = useIsCompactFormFactor();
 	const openCommandCenter = useCommandCenterStore((s) => s.openCommandCenter);
 	const workspaceId = useWorkspaceStore((s) => s.workspaceId);
 
@@ -74,7 +70,7 @@ export function WorkspaceHeaderBar({ workspaceName: explicitName }: { workspaceN
 		: false;
 
 	const railVisible =
-		!isCompact && inspectorNode
+		inspectorNode
 			? !resolveNodeState(inspectorNode, activeInteraction).hidden
 			: false;
 
@@ -89,7 +85,7 @@ export function WorkspaceHeaderBar({ workspaceName: explicitName }: { workspaceN
 
 	// Desktop layouts without a `sidebar` node (e.g. `assistant`) need an
 	// explicit entry to switch sessions, workspaces, or open settings.
-	const showSidebarlessNav = !isCompact && !sidebarNode;
+	const showSidebarlessNav = !sidebarNode;
 
 	const workspaceSessions = workspaceId
 		? sessions
@@ -110,10 +106,6 @@ export function WorkspaceHeaderBar({ workspaceName: explicitName }: { workspaceN
 	};
 
 	const handleToggleExplorer = () => {
-		if (isCompact) {
-			useTabsStore.getState().toggleMobileExplorer();
-			return;
-		}
 		if (inspectorNode) {
 			runLayoutCommand("layout.toggle", { id: "inspector" });
 		}
@@ -150,7 +142,7 @@ export function WorkspaceHeaderBar({ workspaceName: explicitName }: { workspaceN
 	return (
 		<View style={styles.headerRow}>
 			<View style={styles.headerLeft}>
-				{!isCompact && sidebarNode ? (
+				{sidebarNode ? (
 					<HeaderIcon
 						label={t("panels.sidebar")}
 						onPress={handleToggleSidebar}
@@ -183,10 +175,9 @@ export function WorkspaceHeaderBar({ workspaceName: explicitName }: { workspaceN
 				<Text style={styles.workspace} numberOfLines={1}>
 					{workspaceName}
 				</Text>
-				{isCompact ? <MobileSessionsButton /> : null}
 			</View>
 			<View style={styles.headerActions}>
-				{!isCompact && activeStatuses.length > 0 ? (
+				{activeStatuses.length > 0 ? (
 					<View style={styles.extStatusStrip} testID="ext-status-strip">
 						{activeStatuses.slice(0, 3).map((entry) => (
 							<View key={`${entry.sessionId}:${entry.key}`} style={styles.extStatusChip}>
@@ -197,37 +188,35 @@ export function WorkspaceHeaderBar({ workspaceName: explicitName }: { workspaceN
 						))}
 					</View>
 				) : null}
-				{!isCompact ? (
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel={t("layout.switchLayout")}
-						accessibilityState={{ expanded: layoutMenuOpen }}
-						testID="layout-switcher-trigger"
-						hitSlop={4}
-						onPress={() => {
-							setNavMenuOpen(false);
-							setLayoutMenuOpen((v) => !v);
-						}}
-						onFocus={() => setSwitcherFocused(true)}
-						onBlur={() => setSwitcherFocused(false)}
-						style={({ pressed }) => [
-							styles.layoutSwitcherBtn,
-							layoutMenuOpen && styles.headerIconOn,
-							switcherFocused && styles.headerIconFocused,
-							pressed && styles.pressed,
-						]}
-					>
-						<PanelsTopLeft size={13} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
-						<Text style={styles.layoutSwitcherText} numberOfLines={1}>
-							{activeLayout.name}
-						</Text>
-						<ChevronDown size={12} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
-					</Pressable>
-				) : null}
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel={t("layout.switchLayout")}
+					accessibilityState={{ expanded: layoutMenuOpen }}
+					testID="layout-switcher-trigger"
+					hitSlop={4}
+					onPress={() => {
+						setNavMenuOpen(false);
+						setLayoutMenuOpen((v) => !v);
+					}}
+					onFocus={() => setSwitcherFocused(true)}
+					onBlur={() => setSwitcherFocused(false)}
+					style={({ pressed }) => [
+						styles.layoutSwitcherBtn,
+						layoutMenuOpen && styles.headerIconOn,
+						switcherFocused && styles.headerIconFocused,
+						pressed && styles.pressed,
+					]}
+				>
+					<PanelsTopLeft size={13} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+					<Text style={styles.layoutSwitcherText} numberOfLines={1}>
+						{activeLayout.name}
+					</Text>
+					<ChevronDown size={12} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
+				</Pressable>
 				<HeaderIcon label={t("commandCenter.open")} onPress={openCommandCenter}>
 					<Search size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
 				</HeaderIcon>
-				{isCompact || inspectorNode ? (
+				{inspectorNode ? (
 					<HeaderIcon
 						label={t("panels.explorer")}
 						onPress={handleToggleExplorer}

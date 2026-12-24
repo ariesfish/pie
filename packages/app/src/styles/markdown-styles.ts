@@ -367,7 +367,7 @@ export function createMarkdownStyles(theme: Theme) {
  * Creates a smaller variant of markdown styles for compact UI elements
  * like thought bubbles, tooltips, or side panels.
  */
-export function createCompactMarkdownStyles(theme: Theme) {
+export function createCompactMarkdownStyles(theme: Theme, phone = false) {
   const baseStyles = createMarkdownStyles(theme);
 
   return {
@@ -375,8 +375,9 @@ export function createCompactMarkdownStyles(theme: Theme) {
 
     body: {
       ...baseStyles.body,
-      fontSize: theme.fontSize.content,
-      lineHeight: Math.round(theme.fontSize.content * 1.4),
+      color: phone ? theme.colors.phoneInk : baseStyles.body.color,
+      fontSize: phone ? theme.fontSize.lg : theme.fontSize.content,
+      lineHeight: phone ? 26 : baseStyles.body.lineHeight,
     },
 
     heading1: {

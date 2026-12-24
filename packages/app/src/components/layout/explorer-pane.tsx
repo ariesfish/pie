@@ -8,6 +8,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, FileText, Folder } from "lucide-react-native";
 
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { statusKindOf, useWorkspaceStore } from "@/stores/workspace-store";
 import {
 	EXPLORER_ROOT_PATH,
@@ -127,6 +128,7 @@ function ResourcesList() {
 }
 
 function FileTree() {
+	const compact = useIsCompactFormFactor();
 	const { theme } = useUnistyles();
 	const treeExpanded = useTabsStore((s) => s.treeExpanded);
 	const toggleExpanded = useTabsStore((s) => s.toggleExpanded);
@@ -176,6 +178,7 @@ function FileTree() {
 							// Open the shared files tab; the viewer renders from
 							// the workspace store's openFile (tab = data).
 							useTabsStore.getState().openFiles();
+							if (compact) useTabsStore.getState().showMobileHome();
 							void openPath(row.entry.path);
 						}
 					}}
@@ -234,6 +237,7 @@ function TreeRow({
 }
 
 function ChangesList() {
+	const compact = useIsCompactFormFactor();
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
 	const status = useWorkspaceStore((s) => s.gitStatus);
@@ -271,6 +275,7 @@ function ChangesList() {
 							style={({ pressed }) => [styles.row, on && styles.rowOn, pressed && styles.rowPressed]}
 							onPress={() => {
 								useTabsStore.getState().openChanges();
+								if (compact) useTabsStore.getState().showMobileHome();
 								void useWorkspaceStore.getState().loadDiff(entry.path);
 							}}
 						>
@@ -290,6 +295,7 @@ const styles = StyleSheet.create((theme) => ({
 	root: { flex: 1, backgroundColor: "transparent" },
 	list: { paddingVertical: theme.spacing[2], gap: 0 },
 	row: {
+		minHeight: { xs: 44, md: 0 },
 		flexDirection: "row",
 		alignItems: "center",
 		gap: theme.spacing[1.5],
@@ -300,7 +306,7 @@ const styles = StyleSheet.create((theme) => ({
 	rowOn: { backgroundColor: theme.colors.surface2 },
 	rowPressed: { opacity: 0.7 },
 	rowSpacer: { width: 13 },
-	rowText: { color: theme.colors.foreground, fontSize: theme.fontSize.sm, flexShrink: 1 },
+	rowText: { color: theme.colors.foreground, fontSize: { xs: theme.fontSize.content, md: theme.fontSize.sm }, flexShrink: 1 },
 	rowMeta: { color: theme.colors.foregroundExtraMuted, fontSize: theme.fontSize.sm },
 	dot: { width: 7, height: 7, borderRadius: theme.borderRadius.sm, marginLeft: 13 + 8 },
 	empty: { color: theme.colors.foregroundExtraMuted, fontSize: theme.fontSize.sm, padding: theme.spacing[3] },

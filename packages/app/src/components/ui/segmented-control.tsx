@@ -198,6 +198,9 @@ const styles = StyleSheet.create((theme) => {
     },
     segmentMd: {
       ...geometry.segmentedSegmentMd,
+      minHeight: { xs: 44, md: geometry.segmentedSegmentMd.minHeight },
+      minWidth: { xs: 44, md: 0 },
+      flexGrow: { xs: 1, md: 0 },
     },
     segmentSelected: {
       backgroundColor: theme.colors.surface2,

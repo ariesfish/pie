@@ -3,15 +3,19 @@
 // workspace (or the workspaces picker) once the daemon connection is live.)
 import { useEffect, useState } from "react";
 import { Redirect } from "expo-router";
-import { Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, Text, TextInput, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 
+import { PhoneMark } from "@/components/ui/phone-mark";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { isIos } from "@/constants/platform";
 import { Button } from "@/components/ui/button";
 import { useConnectionStore } from "@/stores/connection-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export default function Index() {
+	const compact = useIsCompactFormFactor();
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
 	const status = useConnectionStore((s) => s.status);
@@ -52,13 +56,15 @@ export default function Index() {
 		);
 	}
 
-	return (
-		<View style={styles.center}>
+	const form = (
+		<View style={[styles.center, compact && styles.phoneForm]}>
+			{compact && <PhoneMark />}
 			<Text style={styles.brand}>πie</Text>
-			<Text style={styles.subtitle}>{t("connect.subtitle")}</Text>
+			<Text style={styles.subtitle}>{compact ? t("phone.connect") : t("connect.subtitle")}</Text>
 			<Text style={styles.fieldLabel}>{t("connect.address")}</Text>
 			<TextInput
-				style={styles.input}
+				style={[styles.input, compact && styles.phoneInput]}
+				accessibilityLabel={t("connect.address")}
 				placeholder={t("connect.addressPlaceholder")}
 				placeholderTextColor={theme.colors.foregroundMuted}
 				value={wsUrl}
@@ -68,7 +74,9 @@ export default function Index() {
 			/>
 			<Text style={styles.fieldLabel}>{t("connect.token")}</Text>
 			<TextInput
-				style={styles.input}
+				style={[styles.input, compact && styles.phoneInput]}
+				accessibilityLabel={t("connect.token")}
+				secureTextEntry={compact}
 				placeholder="…"
 				placeholderTextColor={theme.colors.foregroundMuted}
 				value={token}
@@ -79,6 +87,7 @@ export default function Index() {
 			{error ? <Text style={styles.errorText}>{error}</Text> : null}
 			<Button
 				variant="default"
+				style={compact ? styles.phoneButton : undefined}
 				onPress={() => {
 					void connect(wsUrl, token);
 				}}
@@ -87,9 +96,26 @@ export default function Index() {
 			</Button>
 		</View>
 	);
+	if (!compact) return form;
+	return (
+		<KeyboardAvoidingView style={styles.screen} behavior={isIos ? "padding" : undefined}>
+			<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>{form}</ScrollView>
+		</KeyboardAvoidingView>
+	);
 }
 
 const styles = StyleSheet.create((theme) => ({
+	screen: { flex: 1, backgroundColor: theme.colors.phonePaper },
+	scroll: { flexGrow: 1, justifyContent: "center", paddingVertical: theme.spacing[6] },
+	phoneForm: { flex: 0, backgroundColor: theme.colors.phonePaper, maxWidth: 480, width: "100%", alignSelf: "center" },
+	phoneInput: {
+		minHeight: 48, backgroundColor: theme.colors.surface0, fontSize: theme.fontSize.lg,
+		borderColor: theme.colors.border, borderRadius: theme.borderRadius.xl, marginBottom: theme.spacing[2],
+	},
+	phoneButton: {
+		width: "100%", minHeight: 48, marginTop: theme.spacing[2], borderRadius: theme.borderRadius.full,
+		backgroundColor: theme.colors.phoneTint, borderColor: theme.colors.phoneTint,
+	},
 	center: {
 		flex: 1,
 		backgroundColor: theme.colors.surface0,

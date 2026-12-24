@@ -18,6 +18,7 @@ import {
 	Search,
 	X,
 } from "lucide-react-native";
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { useTabsStore } from "@/stores/tabs-store";
 import { useDesktopLayoutStore } from "@/stores/desktop-layout-store";
 import { collectVisibleSessionSlots, resolveSessionSlotId } from "@pie/protocol";
@@ -54,6 +55,7 @@ export function LeftSidebar() {
 	const { t } = useTranslation();
 	const { theme } = useUnistyles();
 
+	const compact = useIsCompactFormFactor();
 	const workspaceId = useWorkspaceStore((s) => s.workspaceId);
 	const router = useRouter();
 	const registry = useWorkspaceRegistryStore((s) => s.workspaces);
@@ -111,7 +113,15 @@ export function LeftSidebar() {
 	return (
 		<View style={styles.sidebar}>
 			<View style={styles.headerGroup}>
-				<Text style={styles.brand}>Pie</Text>
+				{compact ? (
+					<View style={styles.phoneHeading}>
+						<Text style={styles.phoneTitle}>{t("sessions.title")}</Text>
+						<Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} style={styles.clearButton}
+							onPress={() => useTabsStore.getState().showMobileHome()}>
+							<X size={21} color={theme.colors.phoneInk} />
+						</Pressable>
+					</View>
+				) : <Text style={styles.brand}>Pie</Text>}
 				<SearchField
 					value={search}
 					onChangeText={setSearch}
@@ -122,7 +132,7 @@ export function LeftSidebar() {
 			{/* paseo.png: the "+ new workspace" affordance sits at the very top. */}
 			<Pressable
 				style={({ pressed }) => [styles.newWorkspaceRow, pressed && styles.rowPressed]}
-				onPress={() => router.push("/workspaces")}
+				onPress={() => { if (compact) useTabsStore.getState().showMobileHome(); router.push("/workspaces"); }}
 			>
 				<Plus size={14} color={theme.colors.foregroundMuted} strokeWidth={1.75} />
 				<Text style={styles.newWorkspaceText}>{t("workspaces.new")}</Text>
@@ -206,7 +216,7 @@ export function LeftSidebar() {
 													activeLayout,
 													activeInteraction,
 												);
-												if (slots.length > 1) {
+												if (!compact && slots.length > 1) {
 													const currentFocus = useConnectionStore.getState().sessionId;
 													const existingSlot = slots.find(
 														(slot) =>
@@ -268,7 +278,7 @@ export function LeftSidebar() {
 				{registry.length === 0 ? (
 					<Pressable
 						style={({ pressed }) => [styles.newWorkspaceRow, pressed && styles.rowPressed]}
-						onPress={() => router.push("/workspaces")}
+						onPress={() => { if (compact) useTabsStore.getState().showMobileHome(); router.push("/workspaces"); }}
 					>
 						<FolderPlus size={14} color={theme.colors.foregroundMuted} strokeWidth={1.5} />
 						<Text style={styles.newWorkspaceTextMuted}>{t("workspaces.add")}</Text>
@@ -303,7 +313,7 @@ export function LeftSidebar() {
 			<View style={styles.footer}>
 				<Pressable
 					hitSlop={6}
-					onPress={() => router.push("/settings")}
+					onPress={() => { if (compact) useTabsStore.getState().showMobileHome(); router.push("/settings"); }}
 					accessibilityLabel={t("common.settings")}
 					style={styles.footerButton}
 				>
@@ -382,6 +392,7 @@ function SearchField({
 			<Search size={13} color={theme.colors.foregroundExtraMuted} strokeWidth={1.75} />
 			<TextInput
 				value={value}
+				accessibilityLabel={t("agentList.searchLabel")}
 				onChangeText={onChangeText}
 				placeholder={placeholder}
 				placeholderTextColor={theme.colors.foregroundExtraMuted}
@@ -399,7 +410,7 @@ function SearchField({
 const styles = StyleSheet.create((theme) => ({
 	sidebar: {
 		flex: 1,
-		backgroundColor: theme.colors.surfaceSidebar,
+		backgroundColor: { xs: theme.colors.phonePaper, md: theme.colors.surfaceSidebar },
 		borderRightWidth: theme.borderWidth[1],
 		borderRightColor: theme.colors.border,
 	},
@@ -409,6 +420,8 @@ const styles = StyleSheet.create((theme) => ({
 		paddingBottom: theme.spacing[1],
 		gap: theme.spacing[2],
 	},
+	phoneHeading: { flexDirection: "row", alignItems: "center", paddingLeft: theme.spacing[2] },
+	phoneTitle: { flex: 1, fontSize: theme.fontSize["2xl"], fontWeight: theme.fontWeight.semibold, color: theme.colors.phoneInk },
 	brand: {
 		color: theme.colors.foreground,
 		fontSize: theme.fontSize.lg,
@@ -418,20 +431,23 @@ const styles = StyleSheet.create((theme) => ({
 		flexDirection: "row",
 		alignItems: "center",
 		gap: theme.spacing[1.5],
-		backgroundColor: theme.colors.surface1,
-		borderRadius: theme.borderRadius.md,
+		minHeight: { xs: 44, md: 0 },
+		marginHorizontal: { xs: theme.spacing[2], md: 0 },
+		backgroundColor: { xs: theme.colors.phoneWash, md: theme.colors.surface1 },
+		borderRadius: { xs: theme.borderRadius.full, md: theme.borderRadius.md },
 		borderWidth: theme.borderWidth[1],
 		borderColor: theme.colors.border,
 		paddingHorizontal: theme.spacing[2],
-		paddingVertical: 5,
+		paddingVertical: { xs: 0, md: 5 },
 	},
 	searchInput: {
 		flex: 1,
 		color: theme.colors.foreground,
-		fontSize: theme.fontSize.sm,
+		fontSize: { xs: theme.fontSize.lg, md: theme.fontSize.sm },
 		padding: 0,
 	},
 	newWorkspaceRow: {
+		minHeight: { xs: 44, md: 0 },
 		flexDirection: "row",
 		alignItems: "center",
 		gap: theme.spacing[1.5],
@@ -442,8 +458,8 @@ const styles = StyleSheet.create((theme) => ({
 		borderRadius: theme.borderRadius.md,
 	},
 	newWorkspaceText: {
-		color: theme.colors.accent,
-		fontSize: theme.fontSize.sm,
+		color: { xs: theme.colors.phoneTint, md: theme.colors.accent },
+		fontSize: { xs: theme.fontSize.content, md: theme.fontSize.sm },
 		fontWeight: theme.fontWeight.medium,
 	},
 	newWorkspaceTextMuted: {
@@ -471,10 +487,10 @@ const styles = StyleSheet.create((theme) => ({
 		minHeight: { xs: 44, md: 34 },
 	},
 	workspaceRowActive: {
-		backgroundColor: theme.colors.surfaceSidebarSelected,
+		backgroundColor: { xs: theme.colors.phoneMist, md: theme.colors.surfaceSidebarSelected },
 	},
 	chevronCell: {
-		width: { xs: 28, md: 22 },
+		width: { xs: 44, md: 22 },
 		alignItems: "center",
 		justifyContent: "center",
 		alignSelf: "stretch",
@@ -490,7 +506,7 @@ const styles = StyleSheet.create((theme) => ({
 		width: 20,
 		height: 20,
 		borderRadius: theme.borderRadius.md,
-		backgroundColor: theme.colors.accent,
+		backgroundColor: { xs: theme.colors.phoneTint, md: theme.colors.accent },
 		alignItems: "center",
 		justifyContent: "center",
 	},
@@ -523,18 +539,18 @@ const styles = StyleSheet.create((theme) => ({
 		minHeight: { xs: 44, md: 32 },
 	},
 	clearButton: {
-		width: 28,
-		height: 28,
+		width: { xs: 44, md: 28 },
+		height: { xs: 44, md: 28 },
 		alignItems: "center",
 		justifyContent: "center",
 	},
 	sessionRowSelected: {
-		backgroundColor: theme.colors.surfaceSidebarSelected,
+		backgroundColor: { xs: theme.colors.phoneMist, md: theme.colors.surfaceSidebarSelected },
 	},
 	sessionTitle: {
 		flex: 1,
 		color: theme.colors.foregroundMuted,
-		fontSize: theme.fontSize.ui,
+		fontSize: { xs: theme.fontSize.content, md: theme.fontSize.ui },
 	},
 	sessionTitleSelected: {
 		color: theme.colors.foreground,
